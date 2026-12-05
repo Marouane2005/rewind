@@ -106,7 +106,7 @@ Built as planned:
 
 Differences:
 
-1. **`journal verify` reports I1 to I5 and I8 only** (`journal/invariants.py`). I6, I7, I9 and I10 need history or live state that one closed journal does not show. The test-side checker covers I1 to I12.
+1. **`journal verify` reports I1 to I5 and I8 only** (`journal/invariants.py`). I6 and I9 need an earlier observation, I7 holds only right after a classification, and I10 is the structural verification that already refuses the open. The test-side checker covers I1 to I12.
 2. **The H6 tracer is `LD_PRELOAD`, not `strace`** (P2-50), because `strace` was not installed. It shows call order only. P2-68's backup flush order is checked by logging at function level.
 3. **Two Phase 1 assertions changed** in `tests/integration/test_schema.py` (a new journal is version 2, P2-R5). The rest of the Phase 1 suite passes unmodified. Details are in `docs/PHASE_2_ACCEPTANCE.md` note 1.
 4. **P2-54 was not built or run** (UD-16, optional).

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 2: durable journal (version 0.2.0)
+
+In plain words: the journal can now be upgraded, survives a crash with every unfinished call marked `IN_DOUBT`, says what it can and cannot promise about durability, and fails cleanly on damage. REWIND still makes no exactly-once claim, never re-sends or retries, and resolves nothing.
+
+- **Upgrade.** New journals are schema version 2. `rewind journal migrate --db PATH` upgrades a version 1 journal after writing and verifying a backup. There is no downgrade. See `docs/migration.md`.
+- **After a crash.** `rewind proxy` marks calls an earlier process left unfinished as `IN_DOUBT` before the upstream starts and prints how many. See `docs/operations.md`.
+- **Durability.** `synchronous=FULL` is mandatory, macOS also sets `fullfsync`, and `rewind report schema` shows the effective settings. Power-loss durability depends on the storage and is not claimed. See `docs/durability.md`.
+- **Damage.** SQLite errors and a damaged or foreign file end in one `rewind:` line with exit 2 instead of a traceback. A `-wal` file with content is never bootstrapped over.
+- **Docs.** New `docs/durability.md`, `docs/migration.md` and `docs/PHASE_2_ACCEPTANCE.md`. The acceptance record says which results are from Linux and which macOS results are still pending.
+- **Version.** Package version is 0.2.0 and the package description no longer says phase 1 only.
+- **Known gaps.** The optional power-loss harness (P2-54) was not run. Read-only inspection is deferred, so `verify` and `report schema` still raise the epoch. The macOS CI results are pending.
+
+The detail follows.
+
 ### Schema version 2
 
 - A new journal is created at schema version 2. Version 2 adds the `RESTART_IN_DOUBT` event type and moves the `schema_meta` version check to 2; the object inventory is unchanged (9 tables, 8 triggers, 4 indexes).
@@ -66,7 +80,7 @@ Phase names from here:
 | 5 | Verified compensation |
 | 6 | Release |
 
-Phase 2 is not started.
+Phase 2 is implemented in this release. Phases 3 to 6 are not started.
 
 ## 0.1.0 — cb2535b
 

@@ -35,8 +35,8 @@ def test_version_is_0_2_0_everywhere() -> None:
     assert "durable journal" in description
 
 
-def test_p2_07_acceptance_record_lists_every_test_plan_id() -> None:
-    """P2-07 / gate item 5: the acceptance record names every P2 test and says where it ran."""
+def test_acceptance_record_lists_every_test_plan_id() -> None:
+    """Test plan section 6, item 5: the acceptance record has one row for every P2 test."""
 
     ids = _plan_ids()
     assert len(ids) >= 60

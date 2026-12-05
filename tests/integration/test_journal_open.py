@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from rewind.errors import JournalCorruptionError, JournalError, LeaseBusyError
+from rewind.errors import JournalCorruptionError, JournalError, JournalOperationalError, LeaseBusyError
 from rewind.journal import store
 from rewind.journal.store import Journal, effective_compensation
 
@@ -93,10 +93,14 @@ def test_unwritable_directory_raises_journal_error(tmp_path: Path) -> None:
 
 def test_sqlite_open_failure_is_wrapped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*_args: object, **_kwargs: object) -> sqlite3.Connection:
-        raise sqlite3.OperationalError("unable to open database file")
+        error = sqlite3.OperationalError("unable to open database file")
+        error.sqlite_errorcode = 14  # SQLITE_CANTOPEN
+        error.sqlite_errorname = "SQLITE_CANTOPEN"
+        raise error
 
     monkeypatch.setattr(store.sqlite3, "connect", refuse)
-    with pytest.raises(JournalError, match="unable to open database file"):
+    # Spec P2-R25: SQLITE_CANTOPEN is an operational failure, not a bare JournalError.
+    with pytest.raises(JournalOperationalError, match="unable to open database file"):
         Journal.open(tmp_path / "journal.sqlite")
     monkeypatch.undo()
     # The lock from the failed attempt was released.

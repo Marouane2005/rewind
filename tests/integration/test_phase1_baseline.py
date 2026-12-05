@@ -534,7 +534,8 @@ def test_cli_not_a_database_exits_two_and_keeps_the_file(capsys: pytest.CaptureF
     for argv in (["journal", "init"], ["journal", "verify"], ["report", "schema"]):
         code, _out, err = _cli(capsys, *argv, "--db", str(db))
         assert code == 2
-        assert err == "rewind: database file is not a readable SQLite database\n"
+        # Spec P2-R25 (Phase 2): the message names the SQLite error instead of the Phase 1 wording.
+        assert err == "rewind: journal corruption (SQLITE_NOTADB): file is not a database\n"
     assert db.read_bytes() == before
 
 

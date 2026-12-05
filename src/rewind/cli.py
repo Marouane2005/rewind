@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from rewind.constants import (
 from rewind.contracts.loader import load_contract
 from rewind.contracts.models import Contract
 from rewind.errors import RewindError
+from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.store import Journal
 from rewind.platform.filesystem import validate_database_directory
 from rewind.proxy.framing import write_frame_unlocked
@@ -53,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         return handler(rest)
     except RewindError as exc:
         _stderr(str(exc))
+        return 2
+    except sqlite3.Error as exc:
+        # A SQLite error that escaped the journal layer (for example while reading a report) is still
+        # reported as one classified line, never as a traceback (spec P2-R25).
+        _stderr(str(classify_sqlite_error(exc)))
         return 2
     except KeyboardInterrupt:
         return 1
@@ -136,7 +143,7 @@ def _proxy(argv: list[str]) -> int:
                 return 2
             environment[key] = value
     contract = load_contract(options.contract)
-    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=True)
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=True, quick_check=True)
     config = ProxyConfig(
         max_frame_bytes=options.max_frame_bytes,
         shutdown_grace_ms=options.shutdown_grace_ms,
@@ -259,6 +266,7 @@ def _journal(argv: list[str]) -> int:
         create=options.action == "init",
         allow_older=options.action == "verify",
         migrate=options.action == "migrate",
+        quick_check=options.action == "verify",
     )
     try:
         if options.action == "migrate":

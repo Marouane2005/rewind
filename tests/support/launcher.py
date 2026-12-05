@@ -1,0 +1,148 @@
+"""H1: launcher. Runs ``rewind.cli.main()`` in a fresh interpreter after wrapping named functions.
+
+Production code is unchanged: the wrapping happens in the child process, from
+a JSON list of faults passed in the environment. A fault names a function
+(``module:function``), whether it fires ``before`` or ``after`` the call, an
+optional condition on one positional argument, and one action:
+
+- ``kill``: the process sends itself SIGKILL (no cleanup handler runs).
+- ``raise``: raise a configured exception. SQLite exceptions are given the
+  configured ``sqlite_errorcode`` / ``sqlite_errorname`` (or deliberately none).
+- ``rewrite``: replace text inside a positional string argument before the call.
+- ``tamper``: run one SQL statement through a separate raw connection, then continue.
+- ``log``: append a label to a file (records the order of calls).
+- ``wait``: touch ``reached`` and block until ``release`` exists (a barrier).
+- ``constant``: make the function return a fixed value (fixes the backup clock).
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[2]
+ENV_NAME = "REWIND_TEST_FAULTS"
+
+
+@dataclass
+class Fault:
+    target: str
+    action: str
+    when: str = "before"
+    arg_index: int | None = None
+    arg_equals: Any = None
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+def run_launched(
+    args: list[str | Path],
+    faults: list[Fault] | None = None,
+    *,
+    timeout: float = 120,
+) -> subprocess.CompletedProcess[str]:
+    return start_launched(args, faults).communicate_result(timeout)
+
+
+class LaunchedProcess:
+    def __init__(self, proc: subprocess.Popen[str]) -> None:
+        self.proc = proc
+
+    def communicate_result(self, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+        stdout, stderr = self.proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(self.proc.args, self.proc.returncode, stdout, stderr)
+
+
+def start_launched(args: list[str | Path], faults: list[Fault] | None = None) -> LaunchedProcess:
+    env = dict(os.environ)
+    env[ENV_NAME] = json.dumps([asdict(fault) for fault in faults or []])
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "from tests.support.launcher import child_main; child_main()", *map(str, args)],
+        cwd=REPO,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return LaunchedProcess(proc)
+
+
+def _build_exception(params: dict[str, Any]) -> BaseException:
+    module_name, _, class_name = str(params["class"]).rpartition(".")
+    module = sys.modules["builtins"] if not module_name else importlib.import_module(module_name)
+    exc = getattr(module, class_name)(params.get("message", "injected fault"))
+    if "sqlite_errorcode" in params:
+        exc.sqlite_errorcode = params["sqlite_errorcode"]
+    if "sqlite_errorname" in params:
+        exc.sqlite_errorname = params["sqlite_errorname"]
+    return exc
+
+
+def _act(fault: Fault, args: tuple[Any, ...]) -> tuple[Any, ...]:
+    if fault.action == "kill":
+        os.kill(os.getpid(), signal.SIGKILL)
+    elif fault.action == "raise":
+        raise _build_exception(fault.params)
+    elif fault.action == "rewrite":
+        index = int(fault.params["index"])
+        changed = list(args)
+        changed[index] = str(changed[index]).replace(fault.params["old"], fault.params["new"], 1)
+        if changed[index] == args[index]:
+            raise AssertionError("rewrite fault did not change the argument")
+        return tuple(changed)
+    elif fault.action == "tamper":
+        raw = sqlite3.connect(fault.params["db"], isolation_level=None)
+        try:
+            raw.execute(fault.params["sql"])
+        finally:
+            raw.close()
+    elif fault.action == "log":
+        with Path(fault.params["path"]).open("a", encoding="utf-8") as log:
+            log.write(fault.params["label"] + "\n")
+    elif fault.action == "wait":
+        Path(fault.params["reached"]).write_text("reached")
+        deadline = time.monotonic() + float(fault.params.get("timeout", 60))
+        while not Path(fault.params["release"]).exists():
+            if time.monotonic() > deadline:
+                raise AssertionError("barrier release file did not appear")
+            time.sleep(0.01)
+    return args
+
+
+def _wrap(fault: Fault) -> None:
+    module_name, _, function_name = fault.target.partition(":")
+    module = importlib.import_module(module_name)
+    original = getattr(module, function_name)
+    if fault.action == "constant":
+        setattr(module, function_name, lambda *_a, **_k: fault.params["value"])
+        return
+
+    def matches(args: tuple[Any, ...]) -> bool:
+        return fault.arg_index is None or (len(args) > fault.arg_index and args[fault.arg_index] == fault.arg_equals)
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if fault.when == "before" and matches(args):
+            args = _act(fault, args)
+        result = original(*args, **kwargs)
+        if fault.when == "after" and matches(args):
+            _act(fault, args)
+        return result
+
+    setattr(module, function_name, wrapper)
+
+
+def child_main() -> None:
+    for item in json.loads(os.environ.get(ENV_NAME, "[]")):
+        _wrap(Fault(**item))
+    from rewind.cli import main
+
+    raise SystemExit(main(sys.argv[1:]))

@@ -53,6 +53,30 @@ def violations(
     """
 
     found: set[Violation] = set()
+    version = _declared(db)
+    try:
+        if version is None:
+            raise ValueError("no declared version")
+        verify_version(db, version)
+    except Exception:
+        found.add(("I10", (str(version),)))
+    try:
+        _check_data(db, found, previous_epoch, expect_epoch, prior_events, classified_tx_ids)
+    except sqlite3.Error:
+        # A schema that fails I10 may be unreadable; any other unreadable journal is an error.
+        if not any(item[0] == "I10" for item in found):
+            raise
+    return found
+
+
+def _check_data(
+    db: Path,
+    found: set[Violation],
+    previous_epoch: int | None,
+    expect_epoch: int | None,
+    prior_events: list[dict[str, object]] | None,
+    classified_tx_ids: frozenset[str] | None,
+) -> None:
     conn = ro_connect(db)
     try:
         rows = conn.execute("SELECT call_id, tx_id, state FROM tool_calls ORDER BY rowid").fetchall()
@@ -76,18 +100,14 @@ def violations(
         for old in prior_events:
             if current.get(int(old["event_id"])) != old:  # type: ignore[call-overload]
                 found.add(("I6", (str(old["event_id"]),)))
-    version = _declared(db)
-    try:
-        verify_version(db, version)
-    except Exception:
-        found.add(("I10", (str(version),)))
-    return found
 
 
-def _declared(db: Path) -> int:
+def _declared(db: Path) -> int | None:
     conn = ro_connect(db)
     try:
         return int(conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()[0])
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
     finally:
         conn.close()
 

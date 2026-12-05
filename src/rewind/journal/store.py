@@ -45,6 +45,9 @@ from rewind.platform.filesystem import FilesystemReport, validate_database_direc
 
 __all__ = ["Journal", "effective_compensation", "is_terminal_compensation", "utc_now"]
 
+# States a dead lease holder can leave behind (UD-5 includes CANCEL_REQUESTED).
+RESTART_PENDING_STATES = ("INTENT_RECORDED", "FORWARDED", "CANCEL_REQUESTED")
+
 
 def effective_compensation(conn: sqlite3.Connection, compensation_id: str) -> tuple[int | None, int | None]:
     """Return ``(effective_reversed, effective_remaining)``.
@@ -347,6 +350,33 @@ class Journal:
                     raise JournalError("tool call row is missing")
                 raise StateTransitionError(f"refusing transition to {state}; current state is {exists[0]}")
             _append_event(conn, call_id, tx_id, event_type, evidence_kind, payload_sha256)
+
+    def classify_orphans(self) -> int:
+        """Relabel rows a previous lease holder left pending as ``IN_DOUBT`` (spec S3, P2-R16).
+
+        One fenced transaction. Every ``tool_calls`` row in ``INTENT_RECORDED``,
+        ``FORWARDED`` or ``CANCEL_REQUESTED`` moves to ``IN_DOUBT`` with exactly
+        one appended ``RESTART_IN_DOUBT`` event (no evidence, no payload hash).
+        Nothing else changes: no upstream contact, no re-send, no resolution.
+        It is safe only before this process records its own session, because it
+        treats every pending row as orphaned (the caller holds the lease and has
+        just installed a new fencing token). Returns the number of rows moved.
+        """
+
+        with self.write() as conn:
+            pending = conn.execute(
+                "SELECT call_id, tx_id FROM tool_calls WHERE state IN (?, ?, ?) ORDER BY rowid",
+                RESTART_PENDING_STATES,
+            ).fetchall()
+            for call_id, tx_id in pending:
+                moved = conn.execute(
+                    "UPDATE tool_calls SET state = 'IN_DOUBT' WHERE call_id = ? AND tx_id = ? AND state IN (?, ?, ?)",
+                    (call_id, tx_id, *RESTART_PENDING_STATES),
+                )
+                if moved.rowcount != 1:
+                    raise StateTransitionError("a pending row changed state during classification")
+                _append_event(conn, call_id, tx_id, "RESTART_IN_DOUBT", None, None)
+        return len(pending)
 
     def status(self) -> dict[str, Any]:
         conn = self.connection

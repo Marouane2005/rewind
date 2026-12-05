@@ -1,24 +1,26 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rewind"
 version = "0.1.0"
-description = "Phase 1 foundation for a transactional recovery and reconciliation proxy for MCP agents."
+description = "Transactional recovery and reconciliation proxy for MCP agents (phase 1: stdio proxy and fenced SQLite journal)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Marouane El Aasri", email = "maroozi2018@gmail.com" }]
-keywords = ["mcp", "json-rpc", "stdio", "sqlite"]
+keywords = ["mcp", "model-context-protocol", "json-rpc", "stdio", "sqlite", "journal", "proxy"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development",
+    "Typing :: Typed",
 ]
 dependencies = [
     "pydantic>=2.6,<3",
@@ -40,6 +42,8 @@ rewind = "rewind.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Marouane2005/rewind"
+Issues = "https://github.com/Marouane2005/rewind/issues"
+Changelog = "https://github.com/Marouane2005/rewind/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

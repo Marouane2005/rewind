@@ -7,7 +7,9 @@ and the client transcript and are not checked here.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
+import json
 import sqlite3
 from pathlib import Path
 
@@ -152,3 +154,53 @@ def assert_valid(db: Path, **kwargs: object) -> None:
     found = violations(db, **kwargs)  # type: ignore[arg-type]
     if found:
         raise InvariantViolation(f"journal invariants violated: {sorted(found)}")
+
+
+def check_write_ahead_intent(db: Path, tool_call_receipts: list[dict[str, object]]) -> None:
+    """I11: every ``tools/call`` the upstream received has a committed row with the same argument hash.
+
+    Compared as multisets, so a call that reached the upstream without a row (or twice) fails.
+    """
+
+    conn = ro_connect(db)
+    try:
+        rows = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT c.arguments_sha256 FROM tool_calls c JOIN journal_events e "
+                "ON e.call_id = c.call_id AND e.tx_id = c.tx_id AND e.seq = 1 AND e.event_type = 'INTENT_RECORDED'"
+            )
+        ]
+    finally:
+        conn.close()
+    received = sorted(str(r["args_sha256"]) for r in tool_call_receipts)
+    missing = list(received)
+    for digest in rows:
+        if digest in missing:
+            missing.remove(digest)
+    if missing:
+        raise InvariantViolation(f"I11: upstream received calls with no journal row: {missing}")
+
+
+def check_no_false_completion(db: Path, transcript: list[dict[str, object]]) -> None:
+    """I12: a result the client received has a ``RESPONSE_OBSERVED`` row with the matching hash."""
+
+    conn = ro_connect(db)
+    try:
+        for frame in transcript:
+            if "result" not in frame or frame.get("id") in (None, 1):
+                continue
+            key = json.dumps(frame["id"], ensure_ascii=False, separators=(",", ":"))
+            observed = conn.execute(
+                "SELECT e.payload_sha256 FROM tool_calls c JOIN journal_events e "
+                "ON e.call_id = c.call_id AND e.tx_id = c.tx_id "
+                "WHERE c.jsonrpc_id = ? AND c.state = 'RESPONSE_OBSERVED' AND e.event_type = 'RESPONSE_OBSERVED'",
+                (key,),
+            ).fetchall()
+            digest = hashlib.sha256(
+                json.dumps(frame["result"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+            ).hexdigest()
+            if [str(r[0]) for r in observed] != [digest]:
+                raise InvariantViolation(f"I12: result for id {frame['id']} has no matching RESPONSE_OBSERVED row")
+    finally:
+        conn.close()

@@ -6,18 +6,59 @@ an upstream people should deploy.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
 import sys
+import threading
 import time
+from pathlib import Path
 from typing import TextIO
 
 PROTOCOL = "2025-11-25"
 
 
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _receipt(path: str | None, entry: dict[str, object]) -> None:
+    """H2: append one line and fsync before the message is acted on (REWIND_FAKE_RECEIPTS)."""
+
+    if not path:
+        return
+    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(descriptor, (json.dumps(entry, sort_keys=True) + "\n").encode())
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _log_receipt(path: str | None, line: bytes, message: object) -> None:
+    if not isinstance(message, dict):
+        _receipt(path, {"kind": "invalid", "bytes": len(line)})
+        return
+    method = message.get("method")
+    entry: dict[str, object] = {"kind": "request" if "method" in message and "id" in message else "notification"}
+    if "method" not in message:
+        entry["kind"] = "response"
+    if method is not None:
+        entry["method"] = method
+    if "id" in message:
+        entry["id"] = _canonical(message["id"])
+    if method == "tools/call":
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        entry["tool"] = params.get("name")
+        entry["args_sha256"] = hashlib.sha256(_canonical(params.get("arguments")).encode()).hexdigest()
+    _receipt(path, entry)
+
+
 def main() -> int:
     scenario = os.environ.get("REWIND_FAKE_SCENARIO", "echo")
+    receipts = os.environ.get("REWIND_FAKE_RECEIPTS")
+    _receipt(receipts, {"kind": "started", "pid": os.getpid()})
     if scenario == "exit-idle":
         return 0
     log_path = os.environ.get("REWIND_FAKE_LOG")
@@ -35,9 +76,34 @@ def main() -> int:
         log_handle.write(message + "\n")
         log_handle.flush()
 
+    write_lock = threading.Lock()
+
     def write(message: dict[str, object]) -> None:
-        sys.stdout.buffer.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
-        sys.stdout.buffer.flush()
+        with write_lock:
+            sys.stdout.buffer.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
+            sys.stdout.buffer.flush()
+
+    release = os.environ.get("REWIND_FAKE_RELEASE")
+    held: list[object] = []
+
+    if scenario == "release-file":
+        # tools/call replies wait for REWIND_FAKE_RELEASE to exist; stdin keeps being read meanwhile.
+        def releaser() -> None:
+            while not (release and Path(release).exists()):
+                time.sleep(0.01)
+            while True:
+                if held:
+                    write(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": held.pop(0),
+                            "result": {"content": [{"type": "text", "text": "ok"}], "isError": False},
+                        }
+                    )
+                else:
+                    time.sleep(0.01)
+
+        threading.Thread(target=releaser, daemon=True).start()
 
     if scenario == "ignore-sigterm":
 
@@ -59,8 +125,10 @@ def main() -> int:
         try:
             message = json.loads(line)
         except json.JSONDecodeError:
+            _receipt(receipts, {"kind": "invalid", "bytes": len(line)})
             log("BAD")
             continue
+        _log_receipt(receipts, line, message)
         method = message.get("method")
         request_id = message.get("id", None)
         if "method" in message:
@@ -134,6 +202,9 @@ def main() -> int:
                     time.sleep(30)
                 continue
             if scenario in {"hold-call", "hold-open"}:
+                continue
+            if scenario == "release-file":
+                held.append(request_id)
                 continue
             write(
                 {

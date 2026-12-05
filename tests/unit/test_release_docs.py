@@ -41,7 +41,7 @@ def test_p2_07_acceptance_record_lists_every_test_plan_id() -> None:
     ids = _plan_ids()
     assert len(ids) >= 60
     acceptance = (DOCS / "PHASE_2_ACCEPTANCE.md").read_text(encoding="utf-8")
-    rows = {match for match in re.findall(r"^\| (P2-\d{2}) \|", acceptance, flags=re.MULTILINE)}
+    rows = set(re.findall(r"^\| (P2-\d{2}) \|", acceptance, flags=re.MULTILINE))
     assert sorted(rows) == ids
 
 

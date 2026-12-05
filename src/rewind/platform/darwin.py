@@ -113,10 +113,21 @@ def decode_fixed_buffer(raw: bytes) -> str:
         raise UnsupportedFilesystemError("filesystem name is not valid UTF-8") from exc
 
 
+def _field_bytes(buf: DarwinStatfs64, name: str, length: int) -> bytes:
+    """Copy one fixed-size field out of the struct's own bytes.
+
+    Reading a ``c_char`` array attribute yields a NUL-truncated ``bytes`` copy, so
+    it must never be handed to ``string_at`` as if it were an address.
+    """
+
+    offset = int(getattr(DarwinStatfs64, name).offset)
+    return bytes(buf)[offset : offset + length]
+
+
 def names_from_statfs(buf: DarwinStatfs64) -> tuple[str, str, str]:
-    fs_type = decode_fixed_buffer(ctypes.string_at(buf.f_fstypename, MFSTYPENAMELEN))
-    mount_point = decode_fixed_buffer(ctypes.string_at(buf.f_mntonname, MAXPATHLEN))
-    mount_source = decode_fixed_buffer(ctypes.string_at(buf.f_mntfromname, MAXPATHLEN))
+    fs_type = decode_fixed_buffer(_field_bytes(buf, "f_fstypename", MFSTYPENAMELEN))
+    mount_point = decode_fixed_buffer(_field_bytes(buf, "f_mntonname", MAXPATHLEN))
+    mount_source = decode_fixed_buffer(_field_bytes(buf, "f_mntfromname", MAXPATHLEN))
     return fs_type, mount_point, mount_source
 
 

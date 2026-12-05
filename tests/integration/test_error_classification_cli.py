@@ -79,7 +79,8 @@ def test_p2_82_real_busy_is_operational_not_corruption(journal_file: Path) -> No
         holder.execute("ROLLBACK")
         holder.close()
     line = assert_one_line_error(completed)
-    assert elapsed < 8, elapsed  # 5 s busy timeout plus start-up
+    # The 5 s busy timeout must really be waited out; the upper bound only absorbs slow runner start-up.
+    assert 4.5 <= elapsed < 20, elapsed
     assert "operational failure" in line
     assert "SQLITE_BUSY" in line
     assert "corruption" not in line

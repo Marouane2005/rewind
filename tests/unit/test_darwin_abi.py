@@ -20,6 +20,7 @@ from rewind.platform.darwin import (
     call_fstatfs,
     decode_fixed_buffer,
     fstatfs_symbol_names,
+    names_from_statfs,
     validate_darwin_directory,
 )
 
@@ -203,3 +204,21 @@ def test_layout_mismatch_is_reported_not_rewritten(monkeypatch: pytest.MonkeyPat
     )
     with pytest.raises(DarwinAbiError):
         assert_darwin_layout()
+
+
+def test_d13_struct_size_and_name_fields_are_read_from_the_struct_bytes() -> None:
+    """ctypes.sizeof is the documented 2168 bytes, and names never come from string_at on a field value."""
+
+    assert ctypes.sizeof(DarwinStatfs64) == 2168
+    buf = DarwinStatfs64()
+    buf.f_fstypename = b"apfs"
+    buf.f_mntonname = b"/System/Volumes/Data"
+    buf.f_mntfromname = b"/dev/disk3s1"
+    assert names_from_statfs(buf) == ("apfs", "/System/Volumes/Data", "/dev/disk3s1")
+    # A short name in a large field used to make string_at read far past the copied bytes.
+    buf.f_mntonname = b"/"
+    assert names_from_statfs(buf)[1] == "/"
+    # A completely full field has no NUL and is refused rather than read past its end.
+    buf.f_fstypename = b"x" * 16
+    with pytest.raises(UnsupportedFilesystemError):
+        names_from_statfs(buf)

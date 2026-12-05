@@ -4,16 +4,23 @@
 
 ```text
 src/rewind/
-  cli.py
-  proxy/        stdio session, framing, discovery
-  contracts/    YAML, JSON logic, redaction, business keys
+  cli.py        command line entry point (`rewind`)
+  constants.py  pinned limits, protocol revision, JSON-RPC error codes
+  errors.py     public exception hierarchy
+  reporting.py  text, JSON, and Markdown schema reports
+  proxy/        stdio session, framing, discovery, process stdio adapters
+  contracts/    YAML loader, models, JSON logic, redaction, business keys
   journal/      schema.sql, bootstrap, integrity, fencing
   platform/     Linux mountinfo and Darwin fstatfs
 tests/
-  unit/
-  integration/
-  subprocess/
-examples/contracts/
+  unit/         pure functions and in-process CLI
+  integration/  journal, schema, and in-memory proxy sessions
+  subprocess/   the real `python -m rewind` process
+  support/      fake upstream and subprocess helpers
+examples/
+  contracts/      example contracts (no real secrets)
+  echo_server.py  stdlib-only MCP server matching contracts/echo.yaml
+  demo_client.py  drives the proxy in front of echo_server.py
 docs/
 ```
 
@@ -23,12 +30,13 @@ docs/
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m ruff check src tests
-python -m ruff format --check src tests
+python -m ruff check src tests examples
+python -m ruff format --check src tests examples
+python -m mypy
 python -m pytest
 ```
 
-Subprocess tests launch `python -m rewind` and `tests/support/fake_upstream.py`. They are part of `pytest`, not a separate suite.
+`mypy` runs in strict mode over `src/` (configured in `pyproject.toml`). Subprocess tests launch `python -m rewind`, `tests/support/fake_upstream.py`, and the scripts in `examples/`. They are part of `pytest`, not a separate suite. The whole suite runs offline in about ten seconds.
 
 ## Test hook
 
@@ -38,7 +46,7 @@ Subprocess tests launch `python -m rewind` and `tests/support/fake_upstream.py`.
 
 ## CI
 
-GitHub Actions runs lint and pytest on `ubuntu-latest`, `macos-15` (arm64), and `macos-15-intel` (x86_64). `fail-fast` is off. Pytest is invoked with `-rs`, so skip reasons are printed. Each job checks `uname -m` against that architecture before the tests. `REWIND_EXPECT_MACHINE` makes the live Darwin `fstatfs` test require the same machine string. That test runs only on Darwin and is skipped on Linux. The Linux job clears `kernel.apparmor_restrict_unprivileged_userns` and sets `REWIND_REQUIRE_LIVE_OVERMOUNT=1`, so `test_d11_live_overmount_rejects_hidden_descendant` must run there. A pass on one macOS architecture does not stand in for the other. `macos-14` and `macos-13` are retired images and are not used.
+GitHub Actions runs on every push and pull request. One job runs ruff and mypy. The test job runs pytest on `ubuntu-latest` with Python 3.11, 3.12, and 3.13, and on `macos-15` (arm64) and `macos-15-intel` (x86_64) with Python 3.12. A package job builds the sdist and wheel, installs the wheel in a clean virtual environment, and runs the CLI against it. `fail-fast` is off. Pytest is invoked with `-rs`, so skip reasons are printed. Each job checks `uname -m` against that architecture before the tests. `REWIND_EXPECT_MACHINE` makes the live Darwin `fstatfs` test require the same machine string. That test runs only on Darwin and is skipped on Linux. The Linux job clears `kernel.apparmor_restrict_unprivileged_userns` and sets `REWIND_REQUIRE_LIVE_OVERMOUNT=1`, so `test_d11_live_overmount_rejects_hidden_descendant` must run there. A pass on one macOS architecture does not stand in for the other. `macos-14` and `macos-13` are retired images and are not used.
 
 ## Platform tests
 

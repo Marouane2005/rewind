@@ -12,9 +12,15 @@ The parent directory must already exist. REWIND does not create it. The filesyst
 
 ## Startup
 
-`rewind proxy` validates the filesystem, takes the lock, creates or verifies the schema, and only then starts the upstream process. A failure before the pumps leaves stdout without a JSON-RPC frame and exits 2. A protocol or upstream failure exits 1.
+`rewind proxy` validates the filesystem, takes the lock, creates or verifies the schema, and only then starts the upstream process. A failure before the pumps leaves stdout without a JSON-RPC frame. A protocol or upstream failure exits 1.
 
-Exit 2 also covers a bad contract, a busy lock, an unsupported platform, and an unsupported filesystem.
+| Exit | Meaning |
+| --- | --- |
+| 0 | Clean shutdown; every forwarded client request completed |
+| 1 | Protocol or upstream failure, the upstream command could not be started, or requests were still pending at shutdown |
+| 2 | Usage error, bad contract, busy lock, unreadable or damaged journal, unsupported platform, or unsupported filesystem |
+
+Stdin and stdout may be pipes, sockets, terminals, or regular files (`rewind proxy ... > replies.jsonl`). The proxy forwards frames as they arrive and does not wait for the initialize reply before reading the next line, so a client must wait for that reply before it sends `notifications/initialized`, as the MCP lifecycle requires. A pre-recorded request file is therefore only suitable for requests that do not need the handshake, such as `ping`.
 
 ## Epoch
 
@@ -41,6 +47,10 @@ Schema version 1 is the only accepted version. A future version must fail closed
 A tool-call row changes state only inside `BEGIN IMMEDIATE`, after the fencing epoch and token have been checked in that same transaction. The update is conditional (`WHERE state` is the expected state). The journal event is inserted in that transaction only when the update changes exactly one row. A mismatched state raises `StateTransitionError`, rolls back, and appends nothing.
 
 The proxy records `FORWARDED` before it will record `RESPONSE_OBSERVED` for that call. An upstream response that arrives while the dispatch write is still in progress waits for that write. If the dispatch write does not commit, the response is not stored as `RESPONSE_OBSERVED` and is not forwarded as a successful result.
+
+## Cancellation
+
+`notifications/cancelled` is always forwarded upstream. When it names a pending `tools/call`, the row moves to `CANCEL_REQUESTED`. If the upstream replies anyway, that reply is not recorded as `RESPONSE_OBSERVED`: the client receives `-32603` / `EVIDENCE_NOT_RECORDED` and the row moves to `IN_DOUBT`, because a cancelled call is not treated as a confirmed completion.
 
 ## Evidence write failures
 

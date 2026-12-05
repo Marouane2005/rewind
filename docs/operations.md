@@ -30,7 +30,31 @@ If a process still holds the lock, the next open fails immediately. It does not 
 
 ## Reports
 
-`rewind report schema --format text|json|markdown` prints schema version, epoch, object counts, filesystem type, and the phase 1 guarantee flags. It does not print the fence token.
+`rewind report schema --format text|json|markdown` prints schema version, epoch, object counts, filesystem type, the guarantee flags, and a `durability` section. It does not print the fence token.
+
+The `durability` section lists the effective `journal_mode`, `synchronous`, `foreign_keys`, `busy_timeout` and `fullfsync` values read from the open connection, the SQLite library version, whether `--allow-tmpfs` is in effect, and whether the database is on tmpfs. `power_loss_durable` is `false` on tmpfs. Anywhere else it is `null` (shown as `unknown` in text and markdown): REWIND cannot see whether the storage stack honors flushes, so it never reports `true`.
+
+## Damaged journals
+
+Any SQLite error while opening, verifying or adopting a journal is classified and printed as one `rewind:` line with exit 2 and no traceback:
+
+| Line starts with | Cause |
+| --- | --- |
+| `rewind: journal corruption (SQLITE_CORRUPT)` or `(SQLITE_NOTADB)` | A damaged page, or a file that is not a database |
+| `rewind: journal corruption: PRAGMA quick_check reported` | `quick_check` found damage in pages that schema verification does not read |
+| `rewind: journal corruption: orphan write-ahead log` | `<db>-wal` has content but the database file is missing or empty |
+| `rewind: journal operational failure (SQLITE_BUSY)` and other busy, full, I/O or permission codes | Not corruption. Retry after fixing the cause |
+| `rewind: unclassified SQLite error` | Any other SQLite error |
+
+REWIND does not repair, delete, truncate or recreate a database, WAL or lock file. A refused journal is not modified. Restore the database file next to its `-wal`, or restore a backup, then start again.
+
+`rewind proxy` and `rewind journal verify` run `PRAGMA quick_check` inside the adoption transaction, before the epoch changes. It reads the whole database, so the cost grows with its size. `init`, `migrate` and `report schema` do not run it.
+
+Copy `<db>` and `<db>-wal` together. A `-wal` file with content and no database is never bootstrapped over, because it can hold the only copy of committed records.
+
+## Durability
+
+`synchronous=FULL` is mandatory, not a tuning choice. With `NORMAL` in WAL mode a committed transaction can be lost in a power failure after REWIND has already forwarded the request. A read-back that differs from the requested value refuses the connection. On macOS REWIND also sets `PRAGMA fullfsync=ON` and refuses the connection if it does not read back as 1. The cost on macOS is measured by a test and reported, not claimed.
 
 ## Shutdown
 

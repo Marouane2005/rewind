@@ -10,6 +10,15 @@
 - A journal that declares a newer schema version than this build supports is refused without being modified.
 - A Phase 1 build reports a version 2 journal as a DDL fingerprint mismatch. This is expected.
 
+### Durability and corruption
+
+- Every SQLite error while opening, verifying or adopting a journal is classified: corruption (`SQLITE_CORRUPT`, `SQLITE_NOTADB`), operational (busy, full, I/O, permission and similar), or unclassified. The CLI prints one `rewind:` line naming the category and the SQLite error and exits 2. Damaged pages used to end in a traceback and exit 1. The database file is not modified.
+- `rewind journal verify` and `rewind proxy` run `PRAGMA quick_check` inside the adoption transaction. Anything other than a single `ok` row is corruption.
+- A missing or empty database next to a non-empty `<db>-wal` is no longer bootstrapped over. The check runs before SQLite can delete the WAL.
+- On macOS the connection sets `PRAGMA fullfsync=ON` and refuses to open if it does not read back as 1. Linux is unchanged.
+- `rewind report schema` has a `durability` section: effective PRAGMA values, the SQLite version, tmpfs status, and `power_loss_durable` (`false` on tmpfs, `null` elsewhere).
+- The not-a-database message changed from `database file is not a readable SQLite database` to `journal corruption (SQLITE_NOTADB): file is not a database`.
+
 ### Fixed
 
 - Opening a journal in an unwritable directory, or any other OS or SQLite failure while taking the lock or connecting, raised a raw traceback. It is now a `JournalError`, so the CLI prints one `rewind:` line and exits 2.

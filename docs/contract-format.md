@@ -64,6 +64,8 @@ Allowed operators: `var`, `missing`, `missing_some`, `if`, `==`, `===`, `!=`, `!
 
 `===` and `!==` use the same comparison as `==` and `!=` in this subset because the evaluator does not coerce types.
 
+An array inside an operator's arguments is a literal whose elements are evaluated, so `{"in": [{"var": "input.currency"}, ["EUR", "USD"]]}` and `{"missing_some": [1, ["input.a", "input.b"]]}` work. A rule itself must be an object. `all` over an empty list is false, as in JsonLogic, so a rule cannot pass vacuously; `none` over an empty list is true and `some` is false. `missing` reports only absent keys; a key that is present with a `null` value is not missing.
+
 ## Redaction paths
 
 ```text

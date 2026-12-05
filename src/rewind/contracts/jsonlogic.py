@@ -85,7 +85,7 @@ def _depth(expr: Any) -> int:
     return 1
 
 
-def _validate_shape(expr: Any) -> None:
+def _validate_shape(expr: Any, *, nested: bool = False) -> None:
     if isinstance(expr, dict):
         if len(expr) != 1:
             raise JsonLogicError("a JSON logic object must contain exactly one operator")
@@ -95,12 +95,18 @@ def _validate_shape(expr: Any) -> None:
         _validate_arity(operator, argument)
         if isinstance(argument, list):
             for item in argument:
-                _validate_shape(item)
+                _validate_shape(item, nested=True)
         else:
-            _validate_shape(argument)
+            _validate_shape(argument, nested=True)
         return
     if isinstance(expr, list):
-        raise JsonLogicError("a bare list is not a JSON logic expression")
+        # A list inside an operator's arguments is a literal array, as in
+        # {"in": [{"var": "x"}, ["a", "b"]]}. A rule itself must be an object.
+        if not nested:
+            raise JsonLogicError("a bare list is not a JSON logic expression")
+        for item in expr:
+            _validate_shape(item, nested=True)
+        return
     if expr is None or isinstance(expr, (str, bool, int, float)):
         if isinstance(expr, float) and (math.isnan(expr) or math.isinf(expr)):
             raise JsonLogicError("non-finite numbers are not allowed")
@@ -143,6 +149,8 @@ def _validate_arity(operator: str, argument: Any) -> None:
 
 
 def _eval(expr: Any, data: Any) -> Any:
+    if isinstance(expr, list):
+        return [_eval(item, data) for item in expr]
     if not isinstance(expr, dict):
         return expr
     operator, argument = next(iter(expr.items()))
@@ -182,7 +190,9 @@ def _eval_short_circuit(operator: str, args: list[Any], data: Any) -> Any:
         raise JsonLogicError(f"{operator} expects a list")
     checks = [is_truthy(_eval(args[1], item)) for item in collection]
     if operator == "all":
-        return all(checks) if checks else True
+        # JsonLogic defines ``all`` over an empty list as false, which also
+        # keeps a contract rule from passing vacuously.
+        return bool(checks) and all(checks)
     if operator == "none":
         return not any(checks)
     return any(checks)
@@ -212,7 +222,7 @@ def _apply(operator: str, values: list[Any], data: Any) -> Any:
     if operator == "!!":
         return is_truthy(values[0])
     if operator == "+":
-        total = 0
+        total: int | float = 0
         for value in values:
             total += _number(value)
         return total
@@ -294,12 +304,12 @@ def _missing_some(data: Any, needed: Any, keys: Any) -> list[str]:
 def _compare(operator: str, left: Any, right: Any) -> bool:
     if _both_numbers(left, right) or (isinstance(left, str) and isinstance(right, str)):
         if operator == ">":
-            return left > right
+            return bool(left > right)
         if operator == ">=":
-            return left >= right
+            return bool(left >= right)
         if operator == "<":
-            return left < right
-        return left <= right
+            return bool(left < right)
+        return bool(left <= right)
     raise JsonLogicError("comparison requires two numbers or two strings")
 
 

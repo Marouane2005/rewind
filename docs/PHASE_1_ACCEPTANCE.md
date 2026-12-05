@@ -1,6 +1,6 @@
 # Phase 1 acceptance
 
-The written design is `docs/design-baseline/`, as merged in `cb2535b`. This note does not move that design. Merge of this branch is still pending.
+The written design is `docs/design-baseline/`, as merged in `cb2535b`. This note does not move that design. The phase 1 hardening was merged in `8a80384`.
 
 Names used from here on:
 

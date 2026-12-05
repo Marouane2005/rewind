@@ -31,7 +31,7 @@ def main() -> int:
         if not log_path:
             return
         if log_handle is None:
-            log_handle = open(log_path, "a", encoding="utf-8")
+            log_handle = open(log_path, "a", encoding="utf-8")  # noqa: SIM115 - open for the process lifetime
         log_handle.write(message + "\n")
         log_handle.flush()
 

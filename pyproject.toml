@@ -1,24 +1,26 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rewind"
 version = "0.1.0"
-description = "Phase 1 foundation for a transactional recovery and reconciliation proxy for MCP agents."
+description = "Transactional recovery and reconciliation proxy for MCP agents (phase 1: stdio proxy and fenced SQLite journal)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Marouane El Aasri", email = "maroozi2018@gmail.com" }]
-keywords = ["mcp", "json-rpc", "stdio", "sqlite"]
+keywords = ["mcp", "model-context-protocol", "json-rpc", "stdio", "sqlite", "journal", "proxy"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development",
+    "Typing :: Typed",
 ]
 dependencies = [
     "pydantic>=2.6,<3",
@@ -28,8 +30,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "mypy>=1.10",
     "pytest>=8.0,<9",
     "ruff>=0.6,<1",
+    "types-jsonschema",
+    "types-PyYAML",
 ]
 
 [project.scripts]
@@ -37,6 +42,8 @@ rewind = "rewind.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Marouane2005/rewind"
+Issues = "https://github.com/Marouane2005/rewind/issues"
+Changelog = "https://github.com/Marouane2005/rewind/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -48,13 +55,20 @@ rewind = ["py.typed", "journal/schema.sql"]
 testpaths = ["tests"]
 addopts = "-q"
 
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+strict = true
+
 [tool.ruff]
 target-version = "py311"
 line-length = 120
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "PIE", "RUF"]
+# Nested ifs and explicit if/else blocks are kept where they mirror a parallel chain of checks.
+ignore = ["SIM102", "SIM108"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011"]

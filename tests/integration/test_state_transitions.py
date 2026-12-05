@@ -213,7 +213,7 @@ async def _prepare(tmp_path: Path, send_upstream: Any) -> tuple[ProxySession, li
             }
         )
     )
-    init = [item for item in session._pending_client]  # noqa: SLF001
+    init = list(session._pending_client)
     assert init
     await session.handle_upstream_frame(
         _frame(
@@ -260,7 +260,7 @@ async def _immediate_response(tmp_path: Path) -> None:
                     )
                 )
             )
-            await session._forward_wait_started.wait()  # noqa: SLF001
+            await session._forward_wait_started.wait()
             return True
         return True
 
@@ -319,7 +319,7 @@ async def _response_write_failure(tmp_path: Path) -> None:
                     )
                 )
             )
-            await session._forward_wait_started.wait()  # noqa: SLF001
+            await session._forward_wait_started.wait()
             journal.fail_next_mutation(sqlite3.OperationalError("disk I/O error"), after=1)
             return True
         return True
@@ -384,7 +384,7 @@ async def _both_evidence_writes_fail(tmp_path: Path) -> None:
                     )
                 )
             )
-            await session._forward_wait_started.wait()  # noqa: SLF001
+            await session._forward_wait_started.wait()
 
             def arm() -> None:
                 seen["writes"] += 1
@@ -416,6 +416,6 @@ async def _both_evidence_writes_fail(tmp_path: Path) -> None:
         errors = [item for item in downstream if item.get("id") == 8]
         assert errors[-1]["error"]["data"]["rewind_code"] == "EVIDENCE_NOT_RECORDED"
         assert session.exit_code == 1
-        assert session._fatal is True  # noqa: SLF001
+        assert session._fatal is True
     finally:
         journal.close()

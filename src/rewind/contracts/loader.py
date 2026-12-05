@@ -15,27 +15,31 @@ import yaml
 from pydantic import ValidationError
 
 from rewind.constants import YAML_MAX_BYTES, YAML_MAX_DEPTH, YAML_MAX_NODES
-from rewind.contracts.jsonlogic import JsonLogicError, evaluate, validate_logic
+from rewind.contracts.jsonlogic import evaluate, validate_logic
 from rewind.contracts.jsonpath import parse_redaction_path
 from rewind.contracts.models import Contract, RewindMetadata, ToolContract
-from rewind.errors import ContractError, JsonPathError
+from rewind.errors import ContractError, JsonLogicError, JsonPathError
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 
 
 class _RejectingLoader(yaml.SafeLoader):
-    """SafeLoader that refuses aliases."""
+    """SafeLoader that refuses merge keys and duplicate keys.
+
+    Anchors and aliases are rejected earlier, on the event stream.
+    """
 
 
-def _reject_alias(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
-    raise ContractError("YAML aliases are not allowed")
+def _reject_merge(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    raise ContractError("YAML merge keys are not allowed")
 
 
-_RejectingLoader.add_constructor(
-    "tag:yaml.org,2002:merge",
-    lambda loader, node: (_ for _ in ()).throw(ContractError("YAML merge keys are not allowed")),
-)
+def _reject_python_tag(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    raise ContractError("YAML python tags are not allowed")
+
+
+_RejectingLoader.add_constructor("tag:yaml.org,2002:merge", _reject_merge)
 
 
 def _construct_mapping(loader: yaml.SafeLoader, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
@@ -54,7 +58,7 @@ _RejectingLoader.add_constructor(
     yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
     _construct_mapping,
 )
-_RejectingLoader.add_constructor("tag:yaml.org,2002:python/object", _reject_alias)
+_RejectingLoader.add_constructor("tag:yaml.org,2002:python/object", _reject_python_tag)
 
 
 def load_contract(path: Path | str) -> Contract:
@@ -78,7 +82,7 @@ def load_contract_text(text: str) -> Contract:
         raise ContractError("contract YAML exceeds 256 KiB")
     _reject_anchors_and_measure(text)
     try:
-        document = yaml.load(text, Loader=_RejectingLoader)  # noqa: S506 - SafeLoader subclass
+        document = yaml.load(text, Loader=_RejectingLoader)
     except ContractError:
         raise
     except yaml.YAMLError as exc:

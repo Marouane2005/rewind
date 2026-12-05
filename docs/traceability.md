@@ -1,6 +1,6 @@
 # Traceability
 
-The written design is `docs/design-baseline/`, as merged in `cb2535b`. This branch is not merged yet.
+The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`.
 
 Only P10, P22, and D7–D13 have acceptance bullets there. P1–P9, P11–P21, and D1–D6 are UNRESOLVED / SPECIFICATION DETAIL MISSING. This matrix does not invent definitions for them.
 
@@ -66,3 +66,9 @@ These are requirements from the architecture notes. They are not definitions of 
 | Opening an existing journal checks the fence token and increments the epoch | `test_epoch_fence_and_lock` |
 | A conditional tool-call transition and its event commit together, or neither does | `tests/integration/test_state_transitions.py` |
 | A failed evidence write does not forward the upstream result | `test_response_write_failure_is_not_completion`, `test_both_evidence_writes_fail_closed` |
+| A completed call records `INTENT_RECORDED`, `FORWARDED`, then `RESPONSE_OBSERVED` with `RESPONSE_CONFIRMED`; an upstream JSON-RPC error is also an observed outcome | `test_successful_call_records_intent_forward_and_response`, `test_upstream_error_is_an_observed_outcome` |
+| A call whose upstream exits, whose upstream write fails, or whose reply misses the shutdown grace is left `IN_DOUBT` with `TRANSPORT_LOST` | `test_upstream_exit_with_pending_call_leaves_in_doubt`, `test_upstream_write_failure_leaves_in_doubt_without_forwarding`, `test_grace_expiry_after_client_eof_leaves_in_doubt` |
+| Cancellation is forwarded and recorded as `CANCEL_REQUESTED`; a later reply is not recorded as a completion | `test_cancellation_is_forwarded_and_recorded` |
+| Contract, parameter, and undeclared-tool rejections reach neither the upstream nor the journal | `test_rejections_never_reach_the_upstream_or_journal`, `test_contract_tool_missing_from_discovery_is_undeclared` |
+| Opening a journal fails with `JournalError`, never a raw OS error, and never rebuilds a damaged or foreign database | `tests/integration/test_journal_open.py` |
+| The proxy accepts regular files on stdin and stdout and always reaps the upstream | `tests/subprocess/test_cli_stdio.py` |

@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rewind.errors import UnsupportedFilesystemError, UnsupportedPlatformError
-from rewind.platform.darwin import validate_darwin
-from rewind.platform.linux import validate_linux
+from rewind.platform.darwin import DarwinMount, validate_darwin
+from rewind.platform.linux import MountInfo, validate_linux
 
 
 @dataclass(frozen=True)
@@ -58,6 +58,7 @@ def validate_database_directory(db_path: Path, *, allow_tmpfs: bool = False) -> 
         raise UnsupportedPlatformError("Windows is not a supported REWIND platform")
     target = database_directory(db_path)
     existing = deepest_existing_directory(target)
+    info: MountInfo | DarwinMount
     if system == "Linux":
         info = validate_linux(existing, allow_tmpfs=allow_tmpfs)
     elif system == "Darwin":

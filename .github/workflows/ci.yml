@@ -2,12 +2,38 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  lint-and-test:
-    name: ${{ matrix.label }}
+  lint:
+    name: lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Ruff
+        run: |
+          python -m ruff check src tests examples
+          python -m ruff format --check src tests examples
+      - name: Mypy
+        run: python -m mypy
+
+  test:
+    name: test (${{ matrix.label }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -16,32 +42,42 @@ jobs:
           - os: ubuntu-latest
             label: linux
             arch: x86_64
+            python: "3.11"
+            require_overmount: "1"
+          - os: ubuntu-latest
+            label: linux
+            arch: x86_64
+            python: "3.12"
+            require_overmount: "1"
+          - os: ubuntu-latest
+            label: linux
+            arch: x86_64
+            python: "3.13"
             require_overmount: "1"
           - os: macos-15
             label: macos-arm64
             arch: arm64
+            python: "3.12"
             require_overmount: ""
           - os: macos-15-intel
             label: macos-x86_64
             arch: x86_64
+            python: "3.12"
             require_overmount: ""
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Confirm architecture
         run: |
           echo "uname -m=$(uname -m)"
           test "$(uname -m)" = "${{ matrix.arch }}"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
+          cache: pip
       - name: Install
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
-      - name: Lint
-        run: |
-          python -m ruff check src tests
-          python -m ruff format --check src tests
       - name: Allow unprivileged user namespaces
         if: matrix.label == 'linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -50,3 +86,31 @@ jobs:
           REWIND_EXPECT_MACHINE: ${{ matrix.arch }}
           REWIND_REQUIRE_LIVE_OVERMOUNT: ${{ matrix.require_overmount }}
         run: python -m pytest -rs
+
+  package:
+    name: build and smoke-test the wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: Install the wheel in a clean environment
+        run: |
+          python -m venv /tmp/wheel-env
+          /tmp/wheel-env/bin/pip install dist/*.whl
+      - name: Smoke test
+        run: |
+          /tmp/wheel-env/bin/rewind --version
+          /tmp/wheel-env/bin/rewind contract validate examples/contracts/echo.yaml
+          mkdir -p "$RUNNER_TEMP/journal"
+          /tmp/wheel-env/bin/rewind journal init --db "$RUNNER_TEMP/journal/rewind.sqlite"
+          /tmp/wheel-env/bin/rewind report schema --db "$RUNNER_TEMP/journal/rewind.sqlite" --format json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/

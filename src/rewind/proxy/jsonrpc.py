@@ -59,13 +59,19 @@ def reserved_request_id(value: object) -> bool:
     return isinstance(value, str) and value.startswith(RESERVED_ID_PREFIX)
 
 
+def _reject_constant(name: str) -> Any:
+    """``NaN``, ``Infinity``, and ``-Infinity`` are not JSON (RFC 8259)."""
+
+    raise ValueError(f"{name} is not valid JSON")
+
+
 def parse_frame(payload: bytes) -> tuple[str, Any]:
     """Return ``(kind, value)`` where kind is ok, parse, batch, or invalid."""
 
     try:
         text = payload.decode("utf-8")
-        message = json.loads(text)
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        message = json.loads(text, parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError):
         return "parse", None
     if isinstance(message, list):
         return "batch", message

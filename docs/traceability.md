@@ -1,6 +1,6 @@
 # Traceability
 
-The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`.
+The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2 requirements and their tests are in the last section of this page.
 
 Only P10, P22, and D7–D13 have acceptance bullets there. P1–P9, P11–P21, and D1–D6 are UNRESOLVED / SPECIFICATION DETAIL MISSING. This matrix does not invent definitions for them.
 
@@ -72,3 +72,49 @@ These are requirements from the architecture notes. They are not definitions of 
 | Contract, parameter, and undeclared-tool rejections reach neither the upstream nor the journal | `test_rejections_never_reach_the_upstream_or_journal`, `test_contract_tool_missing_from_discovery_is_undeclared` |
 | Opening a journal fails with `JournalError`, never a raw OS error, and never rebuilds a damaged or foreign database | `tests/integration/test_journal_open.py` |
 | The proxy accepts regular files on stdin and stdout and always reaps the upstream | `tests/subprocess/test_cli_stdio.py` |
+
+## Phase 2 requirements to tests
+
+Source: `docs/PHASE_2_SPEC.md` (requirements P2-R1 to P2-R28) and `docs/PHASE_2_TEST_PLAN.md` (tests P2-01 to P2-84). The columns come from the test plan's traceability table and from the test names and docstrings in the tree. Results per test, and what ran only on Linux or is still pending on other CI jobs, are in [PHASE_2_ACCEPTANCE.md](PHASE_2_ACCEPTANCE.md). The `P2-` ids here are Phase 2 test ids. They are unrelated to the Phase 1 ids P1 to P22 above, and the unresolved Phase 1 ids stay unresolved (UD-18).
+
+| Requirement | Summary | Tests | Test files |
+| --- | --- | --- | --- |
+| P2-R1 | Read the declared schema version before full verification | P2-36, P2-62 | `integration/test_schema_tamper.py`<br>`integration/test_schema_version_gate.py` |
+| P2-R2 | One frozen reference DDL per supported version | P2-02, P2-36, P2-63, P2-75 | `integration/test_schema_version_gate.py`<br>`integration/test_schema_tamper.py`<br>`integration/test_migration.py` |
+| P2-R3 | Newer version raises `UnsupportedSchemaVersionError` | P2-62 | `integration/test_schema_version_gate.py` |
+| P2-R4 | Version 1 is refused by `rewind proxy` (`MigrationRequiredError`) | P2-61, P2-65, P2-75 | `integration/test_schema_version_gate.py`<br>`integration/test_migration_faults.py` |
+| P2-R5 | A new journal is created directly at version 2 | P2-01, P2-20 | `integration/test_schema_version_gate.py`<br>`integration/test_crash_adoption_bootstrap.py` |
+| P2-R6 | Migration runs under the lease in one transaction (`rewind journal migrate`) | P2-45, P2-60, P2-70 | `integration/test_migration.py` |
+| P2-R7 | Version 1 must verify exactly before any DDL | P2-67 | `integration/test_schema_tamper.py` |
+| P2-R8 | One statement per `execute()`, no `executescript()` | P2-64, P2-72 | `integration/test_migration_faults.py`<br>`unit/test_sqlerrors.py` |
+| P2-R9 | `foreign_key_check` and exact version 2 verification before `COMMIT` | P2-60, P2-63, P2-64, P2-72 | `integration/test_migration.py`<br>`integration/test_migration_faults.py`<br>`unit/test_sqlerrors.py` |
+| P2-R10 | Any failure rolls back to a verified version 1 journal | P2-64, P2-65, P2-66, P2-72, P2-73 | `integration/test_migration_faults.py`<br>`integration/test_migration_disk_full.py`<br>`unit/test_sqlerrors.py` |
+| P2-R11 | Only the permitted columns change | P2-45, P2-60 | `integration/test_migration.py` |
+| P2-R12 | Foreign keys stay enforced | P2-71 | `integration/test_migration.py` |
+| P2-R13 | Forward-only, no downgrade | P2-69, P2-70 | `integration/test_frozen_phase1.py`<br>`integration/test_migration.py` |
+| P2-R14 | Mandatory verified backup, never replaces an existing name | P2-60, P2-65, P2-68, P2-74 | `integration/test_migration.py`<br>`integration/test_migration_faults.py`<br>`integration/test_migration_disk_full.py`<br>`unit/test_sqlerrors.py` |
+| P2-R15, P2-R16 | Classification at proxy start, one fenced write, three states to `IN_DOUBT` with `RESTART_IN_DOUBT` | P2-10, P2-11, P2-12, P2-13, P2-14, P2-15, P2-16, P2-42 | `subprocess/test_crash_recovery.py`<br>`integration/test_restart_classification.py`<br>`subprocess/test_crash_classification.py` |
+| P2-R17 | `RESPONSE_OBSERVED` and `IN_DOUBT` rows untouched | P2-04, P2-15 | `integration/test_restart_classification.py`<br>`integration/test_restart_cli.py`<br>`subprocess/test_crash_recovery.py` |
+| P2-R18 | No resend, retry or resolution | P2-21 | `integration/test_restart_cli.py` |
+| P2-R19 | Idempotent and crash-safe | P2-17, P2-18 | `integration/test_restart_classification.py`<br>`subprocess/test_crash_classification.py` |
+| P2-R20 | A failed classification exits 2 before the upstream starts | P2-43, P2-44, P2-46 | `integration/test_restart_classification.py`<br>`integration/test_restart_cli.py` |
+| P2-R21 | One stderr line with the row count | P2-04, P2-18 | `integration/test_restart_classification.py`<br>`integration/test_restart_cli.py`<br>`subprocess/test_crash_classification.py` |
+| P2-R22 | `WAL`, `synchronous=FULL`, `foreign_keys`, `busy_timeout` mandatory | P2-05, P2-50, P2-52 | `integration/test_durability.py`<br>`subprocess/test_fsync_order.py` |
+| P2-R23 | `fullfsync=ON` on Darwin with read-back | P2-05, P2-51, P2-52 | `integration/test_durability.py` |
+| P2-R24 | Report `durability` section and tmpfs flag | P2-06, P2-53 (UD-22, approved) | `integration/test_durability.py` |
+| P2-R25 | Every SQLite error becomes a clean `RewindError`, exit 2 | P2-30, P2-31, P2-36, P2-64, P2-66, P2-72, P2-73, P2-74, P2-80, P2-81, P2-82, P2-83, P2-84 | `integration/test_corruption.py`<br>`integration/test_schema_tamper.py`<br>`integration/test_migration_faults.py`<br>`integration/test_migration_disk_full.py`<br>`unit/test_sqlerrors.py`<br>`integration/test_error_classification_cli.py`<br>`integration/test_restart_cli.py` |
+| P2-R26 | `quick_check` at `verify` and `proxy` | P2-32 (UD-10, approved) | `integration/test_corruption.py` |
+| P2-R27 | Orphan WAL refusal | P2-35 (UD-11, approved) | `integration/test_corruption.py`<br>`subprocess/test_wal_recovery.py` |
+| P2-R28 | No code path deletes, truncates, renames or recreates journal files | P2-30, P2-31, P2-35, P2-64, P2-67, P2-68 | `integration/test_corruption.py`<br>`subprocess/test_wal_recovery.py`<br>`integration/test_migration_faults.py`<br>`integration/test_schema_tamper.py`<br>`integration/test_migration.py` |
+
+| Other item | Tests |
+| --- | --- |
+| Invariants I1 to I10 | The test-side checker after every valid-state test; P2-03, P2-08, P2-19, P2-22, P2-33, P2-34 |
+| I11 (forwarded implies recorded) | P2-03, P2-12, P2-22, P2-50 |
+| I12 (delivered implies recorded evidence) | P2-03, P2-14, P2-15, P2-22 |
+| Single writer and fencing (C9) | P2-40, P2-41, P2-42, P2-45, P2-46 |
+| Invariants in `journal verify`, report-only (UD-12) | P2-37 |
+| Epoch on `verify` and `report`, deferred (UD-13) | P2-02, P2-19, P2-33, P2-34, P2-60, P2-65, P2-75 |
+| Upstream survival after a proxy kill, documented only (UD-19) | P2-42 |
+| Power-loss durability | P2-54, optional, not run (UD-16) |
+| Phase 1 regression | P2-07 and `tests/integration/test_phase1_baseline.py` |

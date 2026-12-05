@@ -3,7 +3,9 @@
 Production code is unchanged: the wrapping happens in the child process, from
 a JSON list of faults passed in the environment. A fault names a function
 (``module:function``), whether it fires ``before`` or ``after`` the call, an
-optional condition on one positional argument, and one action:
+optional condition on one positional argument (``arg_index``/``arg_equals``) or one keyword
+argument (``kwarg``/``kwarg_equals``), and one action. A target may name a method
+(``module:Class.method``):
 
 - ``kill``: the process sends itself SIGKILL (no cleanup handler runs).
 - ``raise``: raise a configured exception. SQLite exceptions are given the
@@ -13,6 +15,8 @@ optional condition on one positional argument, and one action:
 - ``log``: append a label to a file (records the order of calls).
 - ``wait``: touch ``reached`` and block until ``release`` exists (a barrier).
 - ``constant``: make the function return a fixed value (fixes the backup clock).
+- ``spawn_log``: target ``asyncio:create_subprocess_exec``. Appends the command (JSON) to ``path``
+  before delegating, so a test can assert that no upstream was ever started (H1 spawn log).
 - ``kill_sql``: target ``sqlite3:connect``. Every file-backed connection the child opens kills
   the process (SIGKILL) at a chosen SQL statement, before or after it runs. Statements are
   matched by a substring (``contains`` and the 1-based ``nth`` match) or counted from the
@@ -46,6 +50,8 @@ class Fault:
     arg_index: int | None = None
     arg_equals: Any = None
     params: dict[str, Any] = field(default_factory=dict)
+    kwarg: str | None = None
+    kwarg_equals: Any = None
 
 
 def run_launched(
@@ -62,18 +68,29 @@ class LaunchedProcess:
         self.proc = proc
 
     def communicate_result(self, timeout: float = 120) -> subprocess.CompletedProcess[str]:
-        stdout, stderr = self.proc.communicate(timeout=timeout)
+        stdout, stderr = self.proc.communicate(input="", timeout=timeout)  # EOF on stdin
         return subprocess.CompletedProcess(self.proc.args, self.proc.returncode, stdout, stderr)
 
 
-def start_launched(args: list[str | Path], faults: list[Fault] | None = None) -> LaunchedProcess:
-    env = dict(os.environ)
+def launched_command(args: list[str | Path]) -> list[str]:
+    return [sys.executable, "-c", "from tests.support.launcher import child_main; child_main()", *map(str, args)]
+
+
+def launched_env(faults: list[Fault] | None = None, base: dict[str, str] | None = None) -> dict[str, str]:
+    """Environment for a launched child; ``PYTHONPATH`` lets ``-c`` import ``tests.support`` from anywhere."""
+
+    env = dict(os.environ if base is None else base)
     env[ENV_NAME] = json.dumps([asdict(fault) for fault in faults or []])
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO), env.get("PYTHONPATH", "")]))
+    return env
+
+
+def start_launched(args: list[str | Path], faults: list[Fault] | None = None) -> LaunchedProcess:
     proc = subprocess.Popen(
-        [sys.executable, "-c", "from tests.support.launcher import child_main; child_main()", *map(str, args)],
+        launched_command(args),
         cwd=REPO,
-        env=env,
-        stdin=subprocess.DEVNULL,
+        env=launched_env(faults),
+        stdin=subprocess.PIPE,  # a pipe (not /dev/null): asyncio cannot poll /dev/null
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -155,29 +172,58 @@ def _wrap_sql_kill(fault: Fault) -> None:
     sqlite3.connect = connect  # type: ignore[assignment]
 
 
+def _owner(target: str) -> tuple[Any, str]:
+    """Resolve ``module:name`` or ``module:Class.name`` to the object that holds the attribute."""
+
+    module_name, _, dotted = target.partition(":")
+    owner: Any = importlib.import_module(module_name)
+    *path, name = dotted.split(".")
+    for part in path:
+        owner = getattr(owner, part)
+    return owner, name
+
+
+def _wrap_spawn_log(fault: Fault) -> None:
+    path = Path(fault.params["path"])
+    path.write_text("", encoding="utf-8")  # an existing, empty log means "nothing was spawned"
+    owner, name = _owner(fault.target)
+    original = getattr(owner, name)
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        with path.open("a", encoding="utf-8") as log:
+            log.write(json.dumps([str(arg) for arg in args]) + "\n")
+        return original(*args, **kwargs)
+
+    setattr(owner, name, wrapper)
+
+
 def _wrap(fault: Fault) -> None:
     if fault.action == "kill_sql":
         _wrap_sql_kill(fault)
         return
-    module_name, _, function_name = fault.target.partition(":")
-    module = importlib.import_module(module_name)
-    original = getattr(module, function_name)
+    if fault.action == "spawn_log":
+        _wrap_spawn_log(fault)
+        return
+    owner, function_name = _owner(fault.target)
+    original = getattr(owner, function_name)
     if fault.action == "constant":
-        setattr(module, function_name, lambda *_a, **_k: fault.params["value"])
+        setattr(owner, function_name, lambda *_a, **_k: fault.params["value"])
         return
 
-    def matches(args: tuple[Any, ...]) -> bool:
+    def matches(args: tuple[Any, ...], kwargs: dict[str, Any]) -> bool:
+        if fault.kwarg is not None and kwargs.get(fault.kwarg) != fault.kwarg_equals:
+            return False
         return fault.arg_index is None or (len(args) > fault.arg_index and args[fault.arg_index] == fault.arg_equals)
 
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        if fault.when == "before" and matches(args):
+        if fault.when == "before" and matches(args, kwargs):
             args = _act(fault, args)
         result = original(*args, **kwargs)
-        if fault.when == "after" and matches(args):
+        if fault.when == "after" and matches(args, kwargs):
             _act(fault, args)
         return result
 
-    setattr(module, function_name, wrapper)
+    setattr(owner, function_name, wrapper)
 
 
 def child_main() -> None:

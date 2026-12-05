@@ -144,6 +144,14 @@ def _proxy(argv: list[str]) -> int:
             environment[key] = value
     contract = load_contract(options.contract)
     journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=True, quick_check=True)
+    try:
+        # Spec S3 (UD-3 a): a separate fenced write after adoption, before the upstream starts and before
+        # this session records its own transaction. A failure here exits 2 without starting the upstream.
+        classified = journal.classify_orphans()
+    except BaseException:
+        journal.close()
+        raise
+    _stderr(f"restart classification: {classified} row(s) set to IN_DOUBT")
     config = ProxyConfig(
         max_frame_bytes=options.max_frame_bytes,
         shutdown_grace_ms=options.shutdown_grace_ms,

@@ -56,6 +56,7 @@ from rewind.proxy.jsonrpc import (
     reserved_request_id,
     valid_request_id,
 )
+from rewind.proxy.stdio import ByteReader
 
 Log = Callable[[str], None]
 
@@ -126,9 +127,9 @@ class ProxySession:
 
     async def run(
         self,
-        downstream_reader: asyncio.StreamReader,
-        upstream_reader: asyncio.StreamReader,
-        upstream_stderr: asyncio.StreamReader | None = None,
+        downstream_reader: ByteReader,
+        upstream_reader: ByteReader,
+        upstream_stderr: ByteReader | None = None,
     ) -> int:
         await self.start()
         downstream = asyncio.create_task(self._pump_downstream(downstream_reader))
@@ -270,7 +271,7 @@ class ProxySession:
         self._fatal = True
         self._fatal_stop.set()
 
-    async def _pump_downstream(self, reader: asyncio.StreamReader) -> None:
+    async def _pump_downstream(self, reader: ByteReader) -> None:
         decoder = FrameDecoder(self.config.max_frame_bytes)
         while not self._fatal_stop.is_set():
             chunk = await self._read_or_stop(reader)
@@ -292,7 +293,7 @@ class ProxySession:
                 if self._fatal_stop.is_set() or self._client_shutdown:
                     return
 
-    async def _pump_upstream(self, reader: asyncio.StreamReader) -> None:
+    async def _pump_upstream(self, reader: ByteReader) -> None:
         decoder = FrameDecoder(self.config.max_frame_bytes)
         while not self._fatal_stop.is_set():
             chunk = await self._read_or_stop(reader)
@@ -314,7 +315,7 @@ class ProxySession:
                 if self._fatal_stop.is_set():
                     return
 
-    async def _pump_stderr(self, reader: asyncio.StreamReader | None) -> None:
+    async def _pump_stderr(self, reader: ByteReader | None) -> None:
         if reader is None:
             return
         try:
@@ -329,7 +330,7 @@ class ProxySession:
         except asyncio.CancelledError:
             raise
 
-    async def _read_or_stop(self, reader: asyncio.StreamReader) -> bytes | None:
+    async def _read_or_stop(self, reader: ByteReader) -> bytes | None:
         read_task = asyncio.create_task(reader.read(65536))
         stop_task = asyncio.create_task(self._fatal_stop.wait())
         try:
@@ -753,9 +754,6 @@ class ProxySession:
             return
         if self._oversized_downstream:
             self.exit_code = 1
-            return
-        if self.exit_code == 0:
-            self.exit_code = 0
 
     async def _fatal_upstream(self, reason: str, *, code: int = UPSTREAM_PROTOCOL) -> None:
         if self._fatal:

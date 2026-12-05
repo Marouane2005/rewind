@@ -3,7 +3,7 @@
 The proxy is launched through H1 with a named kill point (a wrapped journal function in the child, no
 production hook), a fake upstream that logs every message it receives (H2), and a client transcript (H7).
 After the kill a plain proxy is started on the same journal. Rows, events, receipts, the transcript and
-invariants INTENT1-INTENT12 are then asserted. Waits are condition polls, never fixed sleeps.
+invariants I1-I12 are then asserted. Waits are condition polls, never fixed sleeps.
 
 P2-03, P2-10 to P2-16, P2-21, P2-22 (CP7 is the clean completion of P2-03 and P2-22).
 """

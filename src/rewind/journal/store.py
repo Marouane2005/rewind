@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from rewind.constants import MCP_PROTOCOL_VERSION
 from rewind.errors import (
     FencingError,
     InjectedDDLFailure,
@@ -118,7 +119,18 @@ class Journal:
                 ddl_failure_at=ddl_failure_at,
                 check_same_thread=check_same_thread,
             )
-        except Exception:
+        except JournalError:
+            journal.close()
+            raise
+        except OSError as exc:
+            journal.close()
+            detail = exc.strerror or str(exc)
+            target = exc.filename or path
+            raise JournalError(f"cannot open journal file {target}: {detail}") from exc
+        except sqlite3.Error as exc:
+            journal.close()
+            raise JournalError(f"cannot open journal database: {exc}") from exc
+        except BaseException:
             journal.close()
             raise
         return journal
@@ -335,7 +347,7 @@ class Journal:
         return {
             "product": "REWIND",
             "phase": 1,
-            "mcp_protocol": "2025-11-25",
+            "mcp_protocol": MCP_PROTOCOL_VERSION,
             "schema_version": None if version is None else int(version[0]),
             "lease_epoch": self.epoch,
             "integrity": "ok",

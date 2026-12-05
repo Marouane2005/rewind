@@ -13,6 +13,11 @@ optional condition on one positional argument, and one action:
 - ``log``: append a label to a file (records the order of calls).
 - ``wait``: touch ``reached`` and block until ``release`` exists (a barrier).
 - ``constant``: make the function return a fixed value (fixes the backup clock).
+- ``kill_sql``: target ``sqlite3:connect``. Every file-backed connection the child opens kills
+  the process (SIGKILL) at a chosen SQL statement, before or after it runs. Statements are
+  matched by a substring (``contains`` and the 1-based ``nth`` match) or counted from the
+  last ``BEGIN IMMEDIATE`` (``index``, 0 is the first statement after it). This reaches
+  points inside a transaction that no production function names, without production hooks.
 """
 
 from __future__ import annotations
@@ -118,7 +123,42 @@ def _act(fault: Fault, args: tuple[Any, ...]) -> tuple[Any, ...]:
     return args
 
 
+def _wrap_sql_kill(fault: Fault) -> None:
+    real_connect = sqlite3.connect
+    params = fault.params
+    when = fault.when
+    state = {"matches": 0, "since_begin": -1}
+
+    class Killer(sqlite3.Connection):
+        def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:  # type: ignore[override]
+            if sql.strip().upper().startswith("BEGIN IMMEDIATE"):
+                state["since_begin"] = -1
+            state["since_begin"] += 1
+            hit = False
+            if "index" in params:
+                hit = state["since_begin"] - 1 == int(params["index"]) and state["since_begin"] > 0
+            elif str(params["contains"]) in sql:
+                state["matches"] += 1
+                hit = state["matches"] == int(params.get("nth", 1))
+            if hit and when == "before":
+                os.kill(os.getpid(), signal.SIGKILL)
+            cursor = super().execute(sql, *args)
+            if hit and when == "after":
+                os.kill(os.getpid(), signal.SIGKILL)
+            return cursor
+
+    def connect(database: Any, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if str(database) != ":memory:":  # the in-memory reference schema is not the journal
+            kwargs["factory"] = Killer
+        return real_connect(database, *args, **kwargs)
+
+    sqlite3.connect = connect  # type: ignore[assignment]
+
+
 def _wrap(fault: Fault) -> None:
+    if fault.action == "kill_sql":
+        _wrap_sql_kill(fault)
+        return
     module_name, _, function_name = fault.target.partition(":")
     module = importlib.import_module(module_name)
     original = getattr(module, function_name)

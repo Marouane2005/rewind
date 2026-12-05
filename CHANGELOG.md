@@ -2,7 +2,27 @@
 
 ## Unreleased
 
-Hardening of the MCP proxy merged in `cb2535b`. This branch is not merged yet.
+### Fixed
+
+- Opening a journal in an unwritable directory, or any other OS or SQLite failure while taking the lock or connecting, raised a raw traceback. It is now a `JournalError`, so the CLI prints one `rewind:` line and exits 2.
+- `rewind proxy` crashed with `ValueError` when stdin or stdout was a regular file (`> replies.jsonl`), after the upstream had already started, and left that process unreaped. Regular files are now supported and the upstream is always terminated.
+- `rewind COMMAND --help` printed a usage error and exited 2. It now prints help and exits 0.
+- JSON logic rejected every nested array, so the documented `missing_some` operator and rules such as `{"in": [{"var": "input.currency"}, ["EUR", "USD"]]}` could not load. Arrays inside operator arguments are now literals whose elements are evaluated.
+- JSON logic `all` over an empty list returned `true`. It now returns `false`, as in JsonLogic, so a rule cannot pass vacuously.
+- Frames containing `NaN` or `Infinity` were accepted and re-encoded as invalid JSON. They are now parse errors, and the encoder refuses non-finite numbers.
+
+### Added
+
+- `examples/echo_server.py`, a stdlib-only MCP server matching `examples/contracts/echo.yaml`, and `examples/demo_client.py`, which drives the proxy in front of it and prints the journal.
+- Tests for the CLI, journal open failures, journal outcomes of completed, failed, cancelled, and lost calls, the full JSON logic subset, contract cross-checks, business keys, redaction paths, and JSON-RPC classification.
+- `mypy --strict` over `src/`, wider ruff rules, Python 3.11 and 3.13 CI jobs, and a CI job that builds the wheel and runs the installed CLI.
+
+### Changed
+
+- Package metadata uses the SPDX `license = "Apache-2.0"` form. The license is unchanged.
+- CI runs on every push and pull request.
+
+### Phase 1 hardening (merged in `8a80384`)
 
 - Journal state changes are one fenced transaction: `BEGIN IMMEDIATE`, the epoch check, a conditional update, and the event insert. A mismatched state appends no event and raises `StateTransitionError`.
 - `RESPONSE_OBSERVED` is recorded only after `FORWARDED` commits for that call. A failed evidence write is not reported as completion; the client gets `-32603` / `EVIDENCE_NOT_RECORDED`, and the row stays non-terminal when the follow-up `IN_DOUBT` write commits.

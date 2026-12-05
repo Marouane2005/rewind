@@ -147,7 +147,6 @@ def restart(db: Path, receipts: Path, *, scenario: str = "echo") -> Restart:
         transcript(proc)
     finally:
         proc.stop()
-    wait_for(lambda: not proc._stderr_thread.is_alive())
     return Restart(code, proc.stderr.decode(errors="replace"), Receipts(receipts))
 
 

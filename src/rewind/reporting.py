@@ -16,6 +16,32 @@ def render_report(report: dict[str, Any], fmt: str) -> str:
     raise ValueError(f"unsupported report format: {fmt}")
 
 
+def _flag(value: object) -> str:
+    """Render a tri-state: ``None`` means REWIND cannot know."""
+
+    return "unknown" if value is None else str(bool(value)).lower()
+
+
+def _durability_rows(report: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """``(text key, markdown label, value)`` rows of the durability section, or none for old reports."""
+
+    durability = report.get("durability")
+    if not durability:
+        return []
+    return [
+        ("journal_mode", "Journal mode", str(durability["journal_mode"])),
+        ("synchronous", "Synchronous", f"{durability['synchronous_name']} ({durability['synchronous']})"),
+        ("foreign_keys", "Foreign keys", str(durability["foreign_keys"])),
+        ("busy_timeout", "Busy timeout (ms)", str(durability["busy_timeout"])),
+        ("fullfsync", "Full fsync", str(durability["fullfsync"])),
+        ("fullfsync_required", "Full fsync required", _flag(durability["fullfsync_required"])),
+        ("sqlite_version", "SQLite version", str(durability["sqlite_version"])),
+        ("allow_tmpfs", "Allow tmpfs", _flag(durability["allow_tmpfs"])),
+        ("tmpfs", "On tmpfs", _flag(durability["tmpfs"])),
+        ("power_loss_durable", "Power-loss durable", _flag(durability["power_loss_durable"])),
+    ]
+
+
 def _text(report: dict[str, Any]) -> str:
     counts = report["counts"]
     filesystem = report.get("filesystem") or {}
@@ -37,6 +63,7 @@ def _text(report: dict[str, Any]) -> str:
         "automatic_retry: false",
         "compensation_execution: false",
     ]
+    lines.extend(f"durability.{key}: {value}" for key, _label, value in _durability_rows(report))
     if report.get("migration_required"):
         lines.append("migration required: run 'rewind journal migrate --db PATH' (a backup is written first)")
     return "\n".join(lines) + "\n"
@@ -61,6 +88,7 @@ def _markdown(report: dict[str, Any]) -> str:
         ("Exactly-once", "false"),
         ("Automatic retry", "false"),
         ("Compensation execution", "false"),
+        *((label, value) for _key, label, value in _durability_rows(report)),
     ]
     body = "\n".join(f"| {name} | {value} |" for name, value in rows)
     return (

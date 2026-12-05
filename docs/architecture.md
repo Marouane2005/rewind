@@ -1,6 +1,6 @@
 # Architecture
 
-REWIND Phase 1 is a single-process stdio proxy plus a local SQLite journal.
+REWIND is a single-process stdio proxy plus a local SQLite journal. Phase 1 built the proxy and the fenced journal. Phase 2 made the journal durable and versioned: schema version 2, migration, restart classification, explicit durability settings and clean corruption handling.
 
 ```text
 MCP client stdin/stdout
@@ -41,7 +41,27 @@ Earlier complete frames in the same read are handled before the oversized frame.
 
 The journal is opened before the pumps start. Schema creation and verification are described in [schema.md](schema.md). Every later mutation uses `Journal.write()`, which runs `BEGIN IMMEDIATE` and checks the fencing epoch, token, and lock inode in that transaction before changing data.
 
-A tool call records intent before the bytes are written upstream, then marks `FORWARDED` after the write is accepted by the operating system, then `RESPONSE_OBSERVED` when a response arrives. A lost response becomes `IN_DOUBT`. Phase 1 stops there. It does not retry.
+A tool call records intent before the bytes are written upstream, then marks `FORWARDED` after the write is accepted by the operating system, then `RESPONSE_OBSERVED` when a response arrives. A lost response becomes `IN_DOUBT`. REWIND does not retry and makes no exactly-once claim.
+
+### Startup order
+
+`rewind proxy` runs these steps in this order, and the upstream starts only after all of them succeed:
+
+1. Validate the filesystem of the database directory.
+2. Take the `flock` lease (a busy lock exits 2 at once).
+3. Open the journal: configure and read back the PRAGMAs, refuse an orphan WAL, read the schema version (refuse version 1 with `MigrationRequiredError`, refuse a newer version), verify the schema exactly, run `quick_check`, and adopt the journal (new epoch, new fence token).
+4. Classify orphaned rows: one fenced write that moves every `INTENT_RECORDED`, `FORWARDED` and `CANCEL_REQUESTED` row left by an earlier lease holder to `IN_DOUBT` and appends one `RESTART_IN_DOUBT` event for each. It only relabels. It must run before this session records its own transaction, because it treats every non-terminal row as orphaned.
+5. Start the upstream, record this session's transaction and start the pumps.
+
+`rewind journal verify`, `rewind report schema` and `rewind journal init` stop after step 3 and never classify. `rewind journal migrate` is a separate path: lease, mandatory backup, one migration transaction, verify as version 2.
+
+### Source layout
+
+- `journal/store.py`: `Journal` (open, adoption, fenced `write()`, state transitions, classification, status).
+- `journal/migrate.py`, `journal/backup.py`: the version 1 to 2 migration and its backup.
+- `journal/integrity.py`, `journal/canonical.py`, `journal/inventory.py`: exact schema verification per version.
+- `journal/sqlerrors.py`: maps every SQLite error to a `RewindError` subclass with exit 2.
+- `journal/invariants.py`: the report-only invariant check behind `journal verify`.
 
 ## Contracts
 

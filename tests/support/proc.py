@@ -68,10 +68,13 @@ class ManagedProcess:
 
     def wait(self, timeout: float = 5) -> int:
         try:
-            return self.proc.wait(timeout=timeout)
+            code = self.proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             self.proc.kill()
-            return self.proc.wait(timeout=2)
+            code = self.proc.wait(timeout=2)
+        # The reader thread may still be draining the pipe; join it so ``stderr`` is complete.
+        self._stderr_thread.join(timeout=5)
+        return code
 
     def stop(self) -> None:
         if self.proc.poll() is None:

@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Phase 2: durable journal (version 0.2.0)
+
+In plain words: the journal can now be upgraded, survives a crash with every unfinished call marked `IN_DOUBT`, says what it can and cannot promise about durability, and fails cleanly on damage. REWIND still makes no exactly-once claim, never re-sends or retries, and resolves nothing.
+
+- **Upgrade.** New journals are schema version 2. `rewind journal migrate --db PATH` upgrades a version 1 journal after writing and verifying a backup. There is no downgrade. See `docs/migration.md`.
+- **After a crash.** `rewind proxy` marks calls an earlier process left unfinished as `IN_DOUBT` before the upstream starts and prints how many. See `docs/operations.md`.
+- **Durability.** `synchronous=FULL` is mandatory, macOS also sets `fullfsync`, and `rewind report schema` shows the effective settings. Power-loss durability depends on the storage and is not claimed. See `docs/durability.md`.
+- **Damage.** SQLite errors and a damaged or foreign file end in one `rewind:` line with exit 2 instead of a traceback. A `-wal` file with content is never bootstrapped over.
+- **Docs.** New `docs/durability.md`, `docs/migration.md` and `docs/PHASE_2_ACCEPTANCE.md`. The acceptance record says which results are from Linux and which macOS results are still pending.
+- **Version.** Package version is 0.2.0 and the package description no longer says phase 1 only.
+- **Known gaps.** The optional power-loss harness (P2-54) was not run. Read-only inspection is deferred, so `verify` and `report schema` still raise the epoch. The macOS CI results are pending.
+
+The detail follows.
+
+### Schema version 2
+
+- A new journal is created at schema version 2. Version 2 adds the `RESTART_IN_DOUBT` event type and moves the `schema_meta` version check to 2; the object inventory is unchanged (9 tables, 8 triggers, 4 indexes).
+- `rewind journal migrate --db PATH` upgrades a version 1 journal. It writes and verifies a backup next to the journal first (it refuses to run if the backup name already exists), migrates in one transaction, verifies the result as version 2 and prints the backup path. There is no downgrade.
+- `rewind proxy` and `rewind journal init` refuse a version 1 journal and name the migrate command. `rewind journal verify` and `rewind report schema` still open one and report `migration_required`.
+- A journal that declares a newer schema version than this build supports is refused without being modified.
+- A Phase 1 build reports a version 2 journal as a DDL fingerprint mismatch. This is expected.
+
+### Restart classification
+
+- `rewind proxy` now classifies unfinished tool calls at start, in a separate fenced write after adoption and before the upstream starts. Every row left in `INTENT_RECORDED`, `FORWARDED` or `CANCEL_REQUESTED` by a previous lease holder becomes `IN_DOUBT` with one `RESTART_IN_DOUBT` event. It sends nothing upstream, never retries and resolves nothing. A second start changes nothing. A failure exits 2 before the upstream starts. One `rewind: restart classification: N row(s) set to IN_DOUBT` line goes to stderr.
+- `rewind journal verify` lists violated data invariants (I1 to I5, I8) after the report. It is report-only and does not change the exit code. `verify`, `report schema` and `journal init` never classify.
+
+### Durability and corruption
+
+- Every SQLite error while opening, verifying or adopting a journal is classified: corruption (`SQLITE_CORRUPT`, `SQLITE_NOTADB`), operational (busy, full, I/O, permission and similar), or unclassified. The CLI prints one `rewind:` line naming the category and the SQLite error and exits 2. Damaged pages used to end in a traceback and exit 1. The database file is not modified.
+- `rewind journal verify` and `rewind proxy` run `PRAGMA quick_check` inside the adoption transaction. Anything other than a single `ok` row is corruption.
+- A missing or empty database next to a non-empty `<db>-wal` is no longer bootstrapped over. The check runs before SQLite can delete the WAL.
+- On macOS the connection sets `PRAGMA fullfsync=ON` and refuses to open if it does not read back as 1. Linux is unchanged.
+- `rewind report schema` has a `durability` section: effective PRAGMA values, the SQLite version, tmpfs status, and `power_loss_durable` (`false` on tmpfs, `null` elsewhere).
+- The not-a-database message changed from `database file is not a readable SQLite database` to `journal corruption (SQLITE_NOTADB): file is not a database`.
+
 ### Fixed
 
 - Opening a journal in an unwritable directory, or any other OS or SQLite failure while taking the lock or connecting, raised a raw traceback. It is now a `JournalError`, so the CLI prints one `rewind:` line and exits 2.
@@ -44,7 +80,7 @@ Phase names from here:
 | 5 | Verified compensation |
 | 6 | Release |
 
-Phase 2 is not started.
+Phase 2 is implemented in this release. Phases 3 to 6 are not started.
 
 ## 0.1.0 — cb2535b
 

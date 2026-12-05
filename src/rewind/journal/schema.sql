@@ -1,6 +1,6 @@
 CREATE TABLE schema_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    schema_version INTEGER NOT NULL CHECK (schema_version = 2),
     applied_at TEXT NOT NULL
 );
 
@@ -71,7 +71,8 @@ CREATE TABLE journal_events (
         'FORWARDED',
         'RESPONSE_OBSERVED',
         'TRANSPORT_LOST',
-        'CANCEL_REQUESTED'
+        'CANCEL_REQUESTED',
+        'RESTART_IN_DOUBT'
     )),
     evidence_kind TEXT CHECK (
         evidence_kind IS NULL OR evidence_kind IN (

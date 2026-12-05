@@ -45,6 +45,30 @@ class JournalCorruptionError(JournalError):
     """
 
 
+class UnsupportedSchemaVersionError(JournalError):
+    """The journal declares a schema version newer than this build supports."""
+
+
+class MigrationRequiredError(JournalError):
+    """The journal is at an older supported version and must be migrated first."""
+
+
+class MigrationError(JournalError):
+    """Backup or migration failed. The database was not changed.
+
+    ``category`` is ``"operational"`` for operational SQLite or OS failures and
+    ``"migration"`` for every other failure.
+    """
+
+    def __init__(self, message: str, *, category: str = "migration") -> None:
+        super().__init__(message)
+        self.category = category
+
+
+class JournalOperationalError(JournalError):
+    """An operational SQLite failure outside migration (busy, full, I/O, ...)."""
+
+
 class SchemaDefinitionError(JournalError):
     """The packaged schema does not match the phase 1 inventory."""
 

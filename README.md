@@ -5,13 +5,13 @@
 
 REWIND is a transactional recovery and reconciliation proxy for MCP agents. It sits between an MCP client and one MCP server over stdio. Its long-term purpose is to preserve evidence about tool calls that may cause external side effects, so an uncertain outcome can be investigated instead of being blindly retried.
 
-This repository is the MCP proxy (phase 1). It implements the stdio proxy, filesystem checks, the local fenced SQLite journal that the proxy uses, and strict contract loading. It does not recover, retry, reconcile, or execute compensation.
+This repository is the MCP proxy (phase 1) with its durable journal (phase 2). It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1 to version 2, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, and states its durability limits plainly. It does not recover, retry, reconcile, or execute compensation.
 
-Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phase 2 has not started.
+Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phase 2 is implemented on this branch. Its acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). Results from the macOS CI jobs are pending there.
 
 REWIND does not provide exactly-once execution. A proxy cannot do that when the upstream system has no idempotency, lookup, or reconciliation support. If the outcome is not known, the journal state is `IN_DOUBT`.
 
-Phase 1 is not a production deployment and passing tests are not a production-readiness claim.
+This is not a production deployment and passing tests are not a production-readiness claim.
 
 ## Features
 
@@ -20,7 +20,9 @@ Phase 1 is not a production deployment and passing tests are not a production-re
 - **Write-ahead journal per tool call.** The intent is recorded before the call is forwarded, then `FORWARDED`, then `RESPONSE_OBSERVED` with a SHA-256 of the observed result. A lost upstream, failed write, or missed shutdown grace leaves the call `IN_DOUBT`, and the proxy never reports an unrecorded outcome as a success.
 - **Business keys with explicit trust levels** (`UPSTREAM_ISSUED_ID`, `CONTRACT_DERIVED_KEY`, `CLIENT_SUPPLIED_KEY`, `CALL_ID_FALLBACK`), scoped as `tenant/server/tool/key` and stored on each row.
 - **Fenced single writer.** A non-blocking `flock`, plus an epoch and token that are rechecked inside every `BEGIN IMMEDIATE` transaction. State changes are conditional and atomic with their event.
-- **Schema integrity.** An existing database is compared with the packaged schema: inventory, canonical DDL fingerprints, columns, foreign keys, and indexes. A damaged database is refused, never rebuilt.
+- **Schema integrity and versions.** An existing database is compared with the packaged schema for its version: inventory, canonical DDL fingerprints, columns, foreign keys, and indexes. A damaged database is refused, never rebuilt. New journals are schema version 2. A version 1 journal is upgraded only by the explicit `rewind journal migrate` command, after a mandatory verified backup, in one transaction. There is no downgrade.
+- **Restart classification.** When `rewind proxy` starts on an existing journal, every call that an earlier process left in `INTENT_RECORDED`, `FORWARDED` or `CANCEL_REQUESTED` becomes `IN_DOUBT` with a `RESTART_IN_DOUBT` event, before the upstream starts. Nothing is re-sent, retried or resolved.
+- **Durability and corruption handling.** `synchronous=FULL` is mandatory and read back, macOS also sets `fullfsync`, `PRAGMA quick_check` runs at `verify` and `proxy`, an orphan `-wal` file is never bootstrapped over, and every SQLite error becomes one `rewind:` line with exit 2 and no traceback. See [durability](docs/durability.md).
 - **Filesystem allowlist.** Linux uses the directory descriptor's mount id from `/proc/self/fdinfo`. macOS uses `fstatfs` with an ABI-checked structure. Network and other unsupported filesystems are rejected.
 - **Reports** in text, JSON, and Markdown.
 
@@ -111,6 +113,7 @@ REWIND reads no configuration files or environment variables of its own; everyth
 ```bash
 rewind journal init --db ./rewind.sqlite
 rewind journal verify --db ./rewind.sqlite
+rewind journal migrate --db ./rewind.sqlite
 rewind report schema --db ./rewind.sqlite --format text
 rewind report schema --db ./rewind.sqlite --format json
 rewind report schema --db ./rewind.sqlite --format markdown
@@ -120,9 +123,13 @@ rewind fs check ./rewind.sqlite
 
 Run `rewind COMMAND --help` for the options of one command.
 
-`journal init` creates a new database or adopts an existing one. Opening an existing database acquires `<db>.lock` with a nonblocking exclusive flock and increments the fencing epoch. `verify` and `report schema` do that too. They are not side-effect-free reads.
+`journal init` creates a new database (at schema version 2) or adopts an existing one. `journal migrate` upgrades a version 1 journal, writing a backup next to it first; see [migration](docs/migration.md). `rewind proxy` and `journal init` refuse a version 1 journal and name that command.
+
+Opening an existing database acquires `<db>.lock` with a nonblocking exclusive flock and increments the fencing epoch. `verify` and `report schema` do that too. They are not side-effect-free reads.
 
 A damaged existing database raises an error and is not deleted or recreated.
+
+**Copy `<db>` together with `<db>-wal`.** The journal is the files `<db>`, `<db>-wal`, `<db>-shm` and `<db>.lock`. Committed records can exist only in the `-wal` file, so a copy of `<db>` alone can silently lose them. See [durability](docs/durability.md).
 
 ## Contracts
 
@@ -157,7 +164,11 @@ Unknown tools are denied. A mutating tool whose outcome cannot be verified must 
 - No Streamable HTTP, SSE, dashboard, or multi-tenant control plane.
 - Cancellation is forwarded. That does not prove the side effect was cancelled or rolled back.
 - `CALL_ID_FALLBACK` records the JSON-RPC id. A new id for the same business payload is a different call. Phase 1 does not suppress duplicates or replay a stored result.
-- A crash between the intent record and a completed response can leave a non-terminal row. Phase 1 will not decide that row for you.
+- A crash between the intent record and a completed response leaves a non-terminal row. The next `rewind proxy` start marks it `IN_DOUBT`. It does not decide what happened: the call may or may not have reached the upstream, and a killed proxy does not stop its upstream. Deciding is reconciliation (phase 3).
+- Durability against power loss depends on the storage stack. REWIND sets `synchronous=FULL` (and `fullfsync` on macOS) and cannot tell whether a device honors flushes. The power-loss harness (P2-54) is optional and has not been run.
+- Every open, including `journal verify` and `report schema`, increments the fencing epoch. Read-only inspection is deferred.
+- No downgrade from schema version 2. A Phase 1 build reports a version 2 journal as damaged and does not modify it.
+- The macOS results of the Phase 2 tests are pending; they have only been run on Linux (Python 3.12).
 - Semantic JSON transparency is required. Byte-for-byte transparency is not, because frames are decoded and re-serialized.
 - The single-writer fence protects processes that use this library. A program that writes the SQLite file directly bypasses it. Database and lock files are created mode `0600`.
 - An upstream response is not a completed journal record until `RESPONSE_OBSERVED` commits with its evidence. A failed evidence write is reported as `-32603` / `EVIDENCE_NOT_RECORDED` and the row stays non-terminal (`IN_DOUBT` when that follow-up write commits).
@@ -171,7 +182,8 @@ src/rewind/
   cli.py          the `rewind` command
   proxy/          stdio session, framing, tool discovery
   contracts/      YAML loader, models, JSON logic, redaction, business keys
-  journal/        schema.sql, bootstrap, integrity checks, fencing
+  journal/        schema (v2, frozen v1), bootstrap, migration and backup, integrity checks, fencing,
+                  restart classification, SQLite error mapping, invariant report
   platform/       Linux mountinfo and Darwin fstatfs validation
 tests/            unit, integration (in-memory sessions), and subprocess tests
 examples/         contracts, an example MCP server, and a demo client
@@ -181,12 +193,15 @@ docs/             architecture, operations, schema, threat model, traceability
 ## Documentation
 
 - [Architecture](docs/architecture.md): lifecycle, framing, journal flow
-- [Operations](docs/operations.md): files, exit codes, epoch, shutdown, failure handling
+- [Operations](docs/operations.md): files, exit codes, restart classification, migration, epoch, shutdown, failure handling
+- [Durability](docs/durability.md): what is and is not guaranteed, platform caveats, which files form the journal
+- [Migration](docs/migration.md): upgrading a version 1 journal, the backup, no downgrade
 - [Contract format](docs/contract-format.md)
 - [Journal schema](docs/schema.md)
 - [Platform support](docs/platform-support.md)
 - [Threat model](docs/threat-model.md)
 - [Phase 1 scope](docs/phase-1-scope.md), [acceptance](docs/PHASE_1_ACCEPTANCE.md), and [traceability](docs/traceability.md)
+- Phase 2: [specification](docs/PHASE_2_SPEC.md), [test plan](docs/PHASE_2_TEST_PLAN.md), [architecture review](docs/PHASE_2_ARCHITECTURE_REVIEW.md), [acceptance record](docs/PHASE_2_ACCEPTANCE.md)
 - [Developer guide](docs/developer.md)
 
 ## Development
@@ -199,7 +214,7 @@ python -m mypy
 python -m pytest
 ```
 
-The test suite is offline and finishes in about ten seconds. On Linux, `test_d11_live_overmount_rejects_hidden_descendant` needs unprivileged user namespaces and skips without them. See [docs/developer.md](docs/developer.md).
+The test suite is offline. It starts real subprocesses for the crash tests and takes about a minute and a half. The P2-50 test builds a small C library and skips without a C compiler. On Linux, `test_d11_live_overmount_rejects_hidden_descendant` needs unprivileged user namespaces and skips without them. See [docs/developer.md](docs/developer.md).
 
 ## Contributing
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from rewind.constants import (
 from rewind.contracts.loader import load_contract
 from rewind.contracts.models import Contract
 from rewind.errors import RewindError
+from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.store import Journal
 from rewind.platform.filesystem import validate_database_directory
 from rewind.proxy.framing import write_frame_unlocked
@@ -53,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         return handler(rest)
     except RewindError as exc:
         _stderr(str(exc))
+        return 2
+    except sqlite3.Error as exc:
+        # A SQLite error that escaped the journal layer (for example while reading a report) is still
+        # reported as one classified line, never as a traceback (spec P2-R25).
+        _stderr(str(classify_sqlite_error(exc)))
         return 2
     except KeyboardInterrupt:
         return 1
@@ -136,7 +143,15 @@ def _proxy(argv: list[str]) -> int:
                 return 2
             environment[key] = value
     contract = load_contract(options.contract)
-    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=True)
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=True, quick_check=True)
+    try:
+        # Spec S3 (UD-3 a): a separate fenced write after adoption, before the upstream starts and before
+        # this session records its own transaction. A failure here exits 2 without starting the upstream.
+        classified = journal.classify_orphans()
+    except BaseException:
+        journal.close()
+        raise
+    _stderr(f"restart classification: {classified} row(s) set to IN_DOUBT")
     config = ProxyConfig(
         max_frame_bytes=options.max_frame_bytes,
         shutdown_grace_ms=options.shutdown_grace_ms,
@@ -242,11 +257,12 @@ def _journal(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="rewind journal",
         description=(
-            "Create or adopt (init) or verify a journal. Both take the single-writer lease; "
-            "opening an existing journal increments the fencing epoch."
+            "Create or adopt (init), verify, or migrate (migrate) a journal. Each takes the single-writer lease; "
+            "opening an existing journal increments the fencing epoch. migrate upgrades a schema version 1 "
+            "journal to version 2 after writing a backup next to it; it never downgrades."
         ),
     )
-    parser.add_argument("action", choices=("init", "verify"))
+    parser.add_argument("action", choices=("init", "verify", "migrate"))
     parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
     parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
     options = _parse(parser, argv)
@@ -256,12 +272,39 @@ def _journal(argv: list[str]) -> int:
         options.db,
         allow_tmpfs=options.allow_tmpfs,
         create=options.action == "init",
+        allow_older=options.action == "verify",
+        migrate=options.action == "migrate",
+        quick_check=options.action == "verify",
     )
     try:
-        print(render_report(journal.status(), "text"), end="")
+        if options.action == "migrate":
+            _print_migration(journal)
+        else:
+            # Report-only (UD-12): violations are listed and never change the exit status.
+            report = journal.status(include_invariants=options.action == "verify")
+            print(render_report(report, "text"), end="")
     finally:
         journal.close()
     return 0
+
+
+def _print_migration(journal: Journal) -> None:
+    result = journal.migration
+    assert result is not None
+    for warning in result.warnings:
+        _stderr(f"warning: {warning}")
+    if result.already_current:
+        print(f"journal is already at schema version {result.to_version}; nothing to migrate")
+    else:
+        _stderr(
+            f"migrated journal schema version {result.from_version} -> {result.to_version} "
+            f"(lease epoch {result.epoch_before} -> {result.epoch_after}, applied_at {result.applied_at})"
+        )
+        print(f"migrated journal from schema version {result.from_version} to {result.to_version}")
+    print(f"schema_version: {result.to_version}")
+    print(f"lease_epoch: {result.epoch_after}")
+    if result.backup_path is not None:
+        print(f"backup: {result.backup_path}")
 
 
 def _report(argv: list[str]) -> int:
@@ -276,7 +319,7 @@ def _report(argv: list[str]) -> int:
     options = _parse(parser, argv)
     if isinstance(options, int):
         return options
-    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False)
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False, allow_older=True)
     try:
         print(render_report(journal.status(), options.format), end="")
     finally:
@@ -322,7 +365,7 @@ rewind {__version__} — transactional recovery proxy for MCP (phase 1: stdio pr
 
 usage:
   rewind proxy --db PATH --contract PATH [options] --upstream COMMAND...
-  rewind journal init|verify --db PATH [--allow-tmpfs]
+  rewind journal init|verify|migrate --db PATH [--allow-tmpfs]
   rewind report schema --db PATH [--format text|json|markdown] [--allow-tmpfs]
   rewind contract validate PATH
   rewind fs check PATH [--allow-tmpfs]
@@ -338,6 +381,8 @@ Options for proxy, before --upstream:
   --max-discovery-pages N   default {DEFAULT_MAX_DISCOVERY_PAGES}
 
 Run 'rewind COMMAND --help' for details on one command.
-Phase 1 does not retry ambiguous calls and does not execute compensation.
+REWIND does not retry ambiguous calls and does not execute compensation.
+'rewind journal migrate' upgrades a version 1 journal to version 2 (backup first, forward-only);
+'rewind proxy' refuses a version 1 journal until it is migrated.
 """
     print(text, end="")

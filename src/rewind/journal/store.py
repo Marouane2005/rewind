@@ -11,10 +11,11 @@ from __future__ import annotations
 import fcntl
 import os
 import secrets
+import shlex
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,21 +27,28 @@ from rewind.errors import (
     JournalError,
     LeaseBusyError,
     LeaseError,
+    MigrationRequiredError,
     StateTransitionError,
 )
 from rewind.journal.integrity import (
+    LATEST_SCHEMA_VERSION,
     build_reference_connection,
+    read_declared_version,
     schema_statements,
     verify_connection,
 )
+from rewind.journal.invariants import CHECKED as INVARIANTS_CHECKED
+from rewind.journal.invariants import data_violations
 from rewind.journal.inventory import is_terminal_compensation
+from rewind.journal.migrate import MigrationResult, run_migration
+from rewind.journal.sqlerrors import classify_sqlite_error
+from rewind.journal.timeutil import utc_now
 from rewind.platform.filesystem import FilesystemReport, validate_database_directory
 
 __all__ = ["Journal", "effective_compensation", "is_terminal_compensation", "utc_now"]
 
-
-def utc_now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+# States a dead lease holder can leave behind (UD-5 includes CANCEL_REQUESTED).
+RESTART_PENDING_STATES = ("INTENT_RECORDED", "FORWARDED", "CANCEL_REQUESTED")
 
 
 def effective_compensation(conn: sqlite3.Connection, compensation_id: str) -> tuple[int | None, int | None]:
@@ -90,6 +98,8 @@ class Journal:
         self._injected_mutation_skip = 0
         self._owns_lock = True
         self.after_fence: Any = None
+        self.schema_version: int | None = None
+        self.migration: MigrationResult | None = None
 
     @classmethod
     def open(
@@ -100,7 +110,25 @@ class Journal:
         create: bool = True,
         ddl_failure_at: int | None = None,
         check_same_thread: bool = True,
+        allow_older: bool = False,
+        migrate: bool = False,
+        quick_check: bool = False,
     ) -> Journal:
+        """Open the journal and take the single-writer lease.
+
+        A journal at an older supported schema version is refused with
+        ``MigrationRequiredError`` unless ``allow_older`` is set (diagnostic
+        commands only) or ``migrate`` is set, which runs the one-way migration
+        and leaves its outcome in ``journal.migration``.
+
+        ``quick_check`` runs ``PRAGMA quick_check`` inside the adoption
+        transaction (``rewind journal verify`` and ``rewind proxy``). It reads
+        the whole database, so its cost grows with the database size.
+
+        Every ``sqlite3.Error`` raised while opening is classified (spec
+        P2-R25): corruption, operational failure, or unclassified.
+        """
+
         path = Path(db_path)
         if path.exists() and not path.is_file():
             raise JournalError("database path exists and is not a file")
@@ -118,6 +146,9 @@ class Journal:
                 create=create,
                 ddl_failure_at=ddl_failure_at,
                 check_same_thread=check_same_thread,
+                allow_older=allow_older,
+                migrate=migrate,
+                quick_check=quick_check,
             )
         except JournalError:
             journal.close()
@@ -129,7 +160,7 @@ class Journal:
             raise JournalError(f"cannot open journal file {target}: {detail}") from exc
         except sqlite3.Error as exc:
             journal.close()
-            raise JournalError(f"cannot open journal database: {exc}") from exc
+            raise classify_sqlite_error(exc) from exc
         except BaseException:
             journal.close()
             raise
@@ -226,7 +257,7 @@ class Journal:
             isolation_level=None,
             check_same_thread=False,
         )
-        _configure_pragmas(sibling._conn)
+        _configure_connection(sibling._conn)
         return sibling
 
     def record_proxy_session(self, *, session_id: str, tx_id: str) -> None:
@@ -322,7 +353,36 @@ class Journal:
                 raise StateTransitionError(f"refusing transition to {state}; current state is {exists[0]}")
             _append_event(conn, call_id, tx_id, event_type, evidence_kind, payload_sha256)
 
-    def status(self) -> dict[str, Any]:
+    def classify_orphans(self) -> int:
+        """Relabel rows a previous lease holder left pending as ``IN_DOUBT`` (spec S3, P2-R16).
+
+        One fenced transaction. Every ``tool_calls`` row in ``INTENT_RECORDED``,
+        ``FORWARDED`` or ``CANCEL_REQUESTED`` moves to ``IN_DOUBT`` with exactly
+        one appended ``RESTART_IN_DOUBT`` event (no evidence, no payload hash).
+        Nothing else changes: no upstream contact, no re-send, no resolution.
+        It is safe only before this process records its own session, because it
+        treats every pending row as orphaned (the caller holds the lease and has
+        just installed a new fencing token). Returns the number of rows moved.
+        """
+
+        with self.write() as conn:
+            pending = conn.execute(
+                "SELECT call_id, tx_id FROM tool_calls WHERE state IN (?, ?, ?) ORDER BY rowid",
+                RESTART_PENDING_STATES,
+            ).fetchall()
+            for call_id, tx_id in pending:
+                moved = conn.execute(
+                    "UPDATE tool_calls SET state = 'IN_DOUBT' WHERE call_id = ? AND tx_id = ? AND state IN (?, ?, ?)",
+                    (call_id, tx_id, *RESTART_PENDING_STATES),
+                )
+                if moved.rowcount != 1:
+                    raise StateTransitionError("a pending row changed state during classification")
+                _append_event(conn, call_id, tx_id, "RESTART_IN_DOUBT", None, None)
+        return len(pending)
+
+    def status(self, *, include_invariants: bool = False) -> dict[str, Any]:
+        """Report the journal. ``include_invariants`` adds the read-only data-invariant check (UD-12)."""
+
         conn = self.connection
         version = conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()
         counts = {"tables": 0, "triggers": 0, "indexes": 0}
@@ -344,12 +404,14 @@ class Journal:
             elif kind == "index":
                 counts["indexes"] += 1
         filesystem = self.filesystem
-        return {
+        report: dict[str, Any] = {
             "product": "REWIND",
             "phase": 1,
             "mcp_protocol": MCP_PROTOCOL_VERSION,
             "schema_version": None if version is None else int(version[0]),
+            "migration_required": version is not None and int(version[0]) < LATEST_SCHEMA_VERSION,
             "lease_epoch": self.epoch,
+            "durability": _durability_section(conn, filesystem),
             "integrity": "ok",
             "counts": counts,
             "total_explicit_objects": sum(counts.values()),
@@ -372,8 +434,26 @@ class Journal:
                 "compensation_execution": False,
             },
         }
+        if include_invariants:
+            report["invariants"] = {
+                "checked": list(INVARIANTS_CHECKED),
+                "violations": [
+                    {"invariant": inv, "call_id": call_id, "tx_id": tx_id}
+                    for inv, call_id, tx_id in data_violations(conn)
+                ],
+            }
+        return report
 
-    def _open_locked(self, *, create: bool, ddl_failure_at: int | None, check_same_thread: bool) -> None:
+    def _open_locked(
+        self,
+        *,
+        create: bool,
+        ddl_failure_at: int | None,
+        check_same_thread: bool,
+        allow_older: bool,
+        migrate: bool,
+        quick_check: bool,
+    ) -> None:
         assert self._lock_path is not None
         assert self.db_path is not None
         previous_umask = os.umask(0o077)
@@ -385,6 +465,7 @@ class Journal:
                 raise LeaseBusyError(f"journal lock is held: {self._lock_path}") from exc
             os.fchmod(self._lock_fd, 0o600)
             self._assert_lock_inode()
+            wal_has_content = _refuse_orphan_wal(self.db_path)
             self._conn = sqlite3.connect(
                 self.db_path,
                 isolation_level=None,
@@ -394,44 +475,48 @@ class Journal:
         finally:
             os.umask(previous_umask)
         assert self._conn is not None
-        try:
-            _configure_pragmas(self._conn)
-        except sqlite3.DatabaseError as exc:
-            raise JournalCorruptionError("database file is not a readable SQLite database") from exc
+        _configure_connection(self._conn)
         user_objects = self._conn.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
         ).fetchone()
         is_new = int(user_objects[0]) == 0
         if is_new and not create:
             raise JournalError("database does not exist")
+        if is_new and wal_has_content:
+            raise _orphan_wal_error(self.db_path)
         if is_new:
             self._bootstrap_new(ddl_failure_at)
             return
         if ddl_failure_at is not None:
             raise JournalError("DDL failure injection applies only to a new database")
-        self._adopt_existing()
+        if migrate:
+            self._migrate_existing()
+            return
+        self._adopt_existing(allow_older=allow_older, quick_check=quick_check)
 
     def _bootstrap_new(self, ddl_failure_at: int | None) -> None:
         conn = self.connection
         token = secrets.token_hex(32)
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for index, statement in enumerate(schema_statements()):
+            statements = schema_statements(LATEST_SCHEMA_VERSION)
+            for index, statement in enumerate(statements):
                 if ddl_failure_at is not None and index == ddl_failure_at:
                     raise InjectedDDLFailure(index)
                 conn.execute(statement)
-            if ddl_failure_at is not None and ddl_failure_at == len(schema_statements()):
+            if ddl_failure_at is not None and ddl_failure_at == len(statements):
                 raise InjectedDDLFailure(ddl_failure_at)
             _seed_metadata(
                 conn,
+                version=LATEST_SCHEMA_VERSION,
                 token=token,
                 epoch=1,
                 lock_dev=self.lock_dev or 0,
                 lock_ino=self.lock_ino or 0,
             )
-            reference = build_reference_connection()
+            reference = build_reference_connection(LATEST_SCHEMA_VERSION)
             try:
-                verify_connection(conn, reference)
+                verify_connection(conn, reference, LATEST_SCHEMA_VERSION)
             finally:
                 reference.close()
             conn.execute("COMMIT")
@@ -440,23 +525,59 @@ class Journal:
             raise
         self.epoch = 1
         self.token = token
+        self.schema_version = LATEST_SCHEMA_VERSION
 
-    def _adopt_existing(self) -> None:
-        """Verify the schema and install a new fencing token.
+    def _migrate_existing(self) -> None:
+        """Migrate an older journal, or adopt one that is already current."""
+
+        version = read_declared_version(self.connection)
+        if version == LATEST_SCHEMA_VERSION:
+            self._adopt_existing(allow_older=False)
+            assert self.epoch is not None
+            self.migration = MigrationResult(
+                from_version=version,
+                to_version=version,
+                epoch_before=self.epoch - 1,
+                epoch_after=self.epoch,
+                backup_path=None,
+                applied_at=None,
+                warnings=(),
+                already_current=True,
+            )
+            return
+        self.migration = run_migration(self, version)
+        self.schema_version = self.migration.to_version
+        self.epoch = self.migration.epoch_after
+        self.token = self.migration.fence_token
+
+    def _adopt_existing(self, *, allow_older: bool = False, quick_check: bool = False) -> None:
+        """Read the declared version, verify that exact version, install a new fencing token.
 
         This is the establishment write. Later mutations must use ``write()``,
-        which rechecks the token inside ``BEGIN IMMEDIATE``.
+        which rechecks the token inside ``BEGIN IMMEDIATE``. A refusal (newer
+        version, migration required, failed verification) rolls the
+        transaction back before the epoch changes. ``quick_check`` (UD-10) runs
+        after the structural verification and before the epoch update, so a
+        damaged database is refused without being written.
         """
 
         conn = self.connection
-        reference = build_reference_connection()
         new_token = secrets.token_hex(32)
         conn.execute("BEGIN IMMEDIATE")
         try:
+            version = read_declared_version(conn)
+            reference = build_reference_connection(version)
             try:
-                verify_connection(conn, reference)
+                verify_connection(conn, reference, version)
             finally:
                 reference.close()
+            if quick_check:
+                _run_quick_check(conn)
+            if version < LATEST_SCHEMA_VERSION and not allow_older:
+                raise MigrationRequiredError(
+                    f"journal is at schema version {version} and must be migrated first: "
+                    f"run 'rewind journal migrate --db {shlex.quote(str(self.db_path))}'"
+                )
             conn.execute(
                 """
                 UPDATE proxy_leases
@@ -479,6 +600,7 @@ class Journal:
             raise
         self.epoch = int(row[0])
         self.token = str(row[1])
+        self.schema_version = version
 
     def _assert_lock_inode(self) -> None:
         if self._lock_fd is None or self._lock_path is None:
@@ -529,9 +651,101 @@ def _configure_pragmas(conn: sqlite3.Connection) -> None:
         )
 
 
+def _fullfsync_required() -> bool:
+    """macOS ``fsync`` does not reach stable storage; SQLite needs ``fullfsync`` there (UD-9)."""
+
+    return sys.platform == "darwin"
+
+
+def _configure_connection(conn: sqlite3.Connection) -> None:
+    """Configure a journal connection: the Phase 1 PRAGMAs, then Darwin ``fullfsync``.
+
+    Runs before any schema or journal transaction. A read-back that differs
+    from the requested value refuses the connection (fail closed). On Linux
+    ``fullfsync`` has no effect and is neither set nor required (spec P2-R23).
+    ``checkpoint_fullfsync`` is irrelevant once ``fullfsync`` is on, so it is
+    not set.
+    """
+
+    _configure_pragmas(conn)
+    if _fullfsync_required():
+        conn.execute("PRAGMA fullfsync=ON")
+        fullfsync = int(conn.execute("PRAGMA fullfsync").fetchone()[0])
+        if fullfsync != 1:
+            raise JournalError(f"refusing connection with fullfsync={fullfsync}: F_FULLFSYNC is required on macOS")
+
+
+def _run_quick_check(conn: sqlite3.Connection) -> None:
+    """Refuse the journal unless ``PRAGMA quick_check`` returns exactly one ``ok`` row (UD-10)."""
+
+    rows = [" ".join(str(row[0]).split()) for row in conn.execute("PRAGMA quick_check")]
+    if rows == ["ok"]:
+        return
+    shown = "; ".join(rows[:3]) or "no result"
+    more = f" (+{len(rows) - 3} more)" if len(rows) > 3 else ""
+    raise JournalCorruptionError(f"journal corruption: PRAGMA quick_check reported: {shown}{more}")
+
+
+def _orphan_wal_error(db_path: Path | None) -> JournalCorruptionError:
+    return JournalCorruptionError(
+        f"journal corruption: orphan write-ahead log {db_path}-wal without a journal database; "
+        "refusing to create a new journal next to it, because it may hold the only copy of committed "
+        "records. Restore the database file or move the -wal file away deliberately"
+    )
+
+
+def _refuse_orphan_wal(db_path: Path | None) -> bool:
+    """Spec P2-R27, first half: look before SQLite does.
+
+    Opening a missing or zero-length database next to a ``-wal`` file makes
+    SQLite delete that WAL, so the check must happen before ``connect``.
+    Returns whether a non-empty WAL exists, for the second check after the
+    connection finds no schema objects.
+    """
+
+    assert db_path is not None
+    wal = Path(str(db_path) + "-wal")
+    try:
+        has_content = wal.stat().st_size > 0
+    except FileNotFoundError:
+        return False
+    if not has_content:
+        return False
+    try:
+        database_size = db_path.stat().st_size
+    except FileNotFoundError:
+        database_size = 0
+    if database_size == 0:
+        raise _orphan_wal_error(db_path)
+    return True
+
+
+def _durability_section(conn: sqlite3.Connection, filesystem: FilesystemReport | None) -> dict[str, Any]:
+    """Effective durability settings for the report (UD-22). Reads values; claims nothing beyond spec 6."""
+
+    synchronous = int(conn.execute("PRAGMA synchronous").fetchone()[0])
+    tmpfs = filesystem is not None and filesystem.fs_type == "tmpfs"
+    return {
+        "journal_mode": str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower(),
+        "synchronous": synchronous,
+        "synchronous_name": {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}.get(synchronous, "UNKNOWN"),
+        "foreign_keys": int(conn.execute("PRAGMA foreign_keys").fetchone()[0]),
+        "busy_timeout": int(conn.execute("PRAGMA busy_timeout").fetchone()[0]),
+        "fullfsync": int(conn.execute("PRAGMA fullfsync").fetchone()[0]),
+        "fullfsync_required": _fullfsync_required(),
+        "sqlite_version": sqlite3.sqlite_version,
+        "allow_tmpfs": False if filesystem is None else filesystem.allow_tmpfs,
+        "tmpfs": tmpfs,
+        # False when the database is on tmpfs. Otherwise REWIND cannot know whether the storage
+        # stack honors flushes (spec section 6.2 item 3), so it reports None, never True.
+        "power_loss_durable": False if tmpfs else None,
+    }
+
+
 def _seed_metadata(
     conn: sqlite3.Connection,
     *,
+    version: int,
     token: str,
     epoch: int,
     lock_dev: int,
@@ -539,8 +753,8 @@ def _seed_metadata(
 ) -> None:
     now = utc_now()
     conn.execute(
-        "INSERT INTO schema_meta (id, schema_version, applied_at) VALUES (1, 1, ?)",
-        (now,),
+        "INSERT INTO schema_meta (id, schema_version, applied_at) VALUES (1, ?, ?)",
+        (version, now),
     )
     conn.execute(
         """

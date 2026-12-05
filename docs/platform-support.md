@@ -9,7 +9,19 @@
 | Windows | none | `UnsupportedPlatformError` |
 | 32-bit Darwin | none | `UnsupportedPlatformError` |
 
-`tmpfs` is allowed on Linux and macOS only with `--allow-tmpfs`.
+`tmpfs` is allowed on Linux and macOS only with `--allow-tmpfs`. A tmpfs journal is never durable across a reboot, and `rewind report schema` says so (`power_loss_durable` is `false`).
+
+## Durability statement
+
+The journal protects recorded intent and evidence across a process crash on every supported platform: the intent is committed and flushed before a request is written upstream, and a result is delivered to the client only after its evidence is committed. Across power loss or a kernel panic the guarantee is only as strong as the storage stack. REWIND cannot see whether a device honors flushes, so `power_loss_durable` is never reported as `true`. Details: [durability.md](durability.md). REWIND makes no exactly-once claim on any platform.
+
+| Platform | What REWIND does | What is and is not known |
+| --- | --- | --- |
+| Linux | `journal_mode=WAL`, `synchronous=FULL`, so SQLite flushes the WAL (`fsync` or `fdatasync`) after every commit. | A test on Linux observes the call order (WAL flush before the upstream write, and before the result is written to the client). It cannot observe the disk. Disabled barriers or flushes and unsafe virtual-disk cache modes void the guarantee and are not detected. Overlay and network filesystems are excluded by the allowlist. |
+| macOS | Also sets `PRAGMA fullfsync=ON` (`F_FULLFSYNC`) and refuses to open if it does not read back as 1. The migration backup is flushed with `F_FULLFSYNC` too. | `fsync` alone does not reach stable storage on macOS. The code is written and its tests are guarded by platform checks. It has not been run on a macOS host in this tree. The result of the macOS CI jobs is pending. The throughput cost of `F_FULLFSYNC` is measured by a macOS-only test and reported, not claimed. `dtruss` is blocked by SIP, so the system call itself is not observed. |
+| tmpfs (either OS) | Allowed with `--allow-tmpfs`. | Not durable across a reboot. |
+
+SQLite is the library each platform's Python links. The version is printed in the `durability` section of the report and in the CI log.
 
 ## Linux
 

@@ -7,6 +7,7 @@ because only one process can die per session; the Journal API row is still left 
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import sys
@@ -135,10 +136,8 @@ def test_p2_42_takeover_after_sigkill_leaves_the_upstream_running(tmp_path: Path
     finally:
         proc.stop()
         if upstream_pid:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.kill(upstream_pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
     assert snapshots.lease_row(db)["epoch"] == epoch + 1
     assert [e["event_type"] for e in snapshots.events(db)] == ["INTENT_RECORDED", "FORWARDED", R]
     assert_valid(db, expect_epoch=epoch + 1, classified_tx_ids=frozenset())

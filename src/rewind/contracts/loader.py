@@ -25,17 +25,21 @@ _FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 
 
 class _RejectingLoader(yaml.SafeLoader):
-    """SafeLoader that refuses aliases."""
+    """SafeLoader that refuses merge keys and duplicate keys.
+
+    Anchors and aliases are rejected earlier, on the event stream.
+    """
 
 
-def _reject_alias(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
-    raise ContractError("YAML aliases are not allowed")
+def _reject_merge(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    raise ContractError("YAML merge keys are not allowed")
 
 
-_RejectingLoader.add_constructor(
-    "tag:yaml.org,2002:merge",
-    lambda loader, node: (_ for _ in ()).throw(ContractError("YAML merge keys are not allowed")),
-)
+def _reject_python_tag(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    raise ContractError("YAML python tags are not allowed")
+
+
+_RejectingLoader.add_constructor("tag:yaml.org,2002:merge", _reject_merge)
 
 
 def _construct_mapping(loader: yaml.SafeLoader, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
@@ -54,7 +58,7 @@ _RejectingLoader.add_constructor(
     yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
     _construct_mapping,
 )
-_RejectingLoader.add_constructor("tag:yaml.org,2002:python/object", _reject_alias)
+_RejectingLoader.add_constructor("tag:yaml.org,2002:python/object", _reject_python_tag)
 
 
 def load_contract(path: Path | str) -> Contract:

@@ -22,6 +22,18 @@ The parent directory must already exist. REWIND does not create it. The filesyst
 
 Stdin and stdout may be pipes, sockets, terminals, or regular files (`rewind proxy ... > replies.jsonl`). The proxy forwards frames as they arrive and does not wait for the initialize reply before reading the next line, so a client must wait for that reply before it sends `notifications/initialized`, as the MCP lifecycle requires. A pre-recorded request file is therefore only suitable for requests that do not need the handshake, such as `ping`.
 
+## Restart classification
+
+When the proxy starts on an existing journal it takes the lock, adopts the journal (new epoch, new fencing token) and then, in a separate fenced write, classifies every tool call a previous lease holder left unfinished. Rows in `INTENT_RECORDED`, `FORWARDED` or `CANCEL_REQUESTED` become `IN_DOUBT`, and each gets exactly one appended `RESTART_IN_DOUBT` event with no evidence kind and no payload hash. Rows in `RESPONSE_OBSERVED` or `IN_DOUBT` are not touched. This runs before the upstream is started and before the new session records its own transaction, so no live writer can own an older unfinished row.
+
+The proxy prints one line, for example `rewind: restart classification: 2 row(s) set to IN_DOUBT`, with no payloads or arguments. A second start prints `0`. A crash or error inside the classification transaction rolls it back, so the next start classifies the same rows and no row gets more than one `RESTART_IN_DOUBT` event. If the classification write fails (a fencing error, a full disk, corruption), the proxy exits 2 and does not start the upstream.
+
+Classification only relabels. It sends nothing to any upstream, never re-sends a stored request, never retries, and never writes a resolution. REWIND makes no exactly-once claim: a row that was `INTENT_RECORDED` may never have reached the upstream, but the journal cannot tell, so it is `IN_DOUBT` like the rest. Deciding what happened is reconciliation, which is Phase 3. `rewind journal verify`, `rewind report schema` and `rewind journal init` never classify.
+
+A killed proxy does not stop its upstream (UD-19, documented, not changed): the upstream process may still be running after the proxy dies, and a new proxy can take the lease immediately. That is one more reason a restarted row stays `IN_DOUBT` rather than being resolved. Stop an orphaned upstream yourself.
+
+`rewind journal verify` also reads the data invariants that one journal can show on its own and prints `invariants: ok` or `invariants: N violation(s)` followed by one `invariant_violation: I3 call_id=... tx_id=...` line per finding. They are I1 (events numbered 1..n), I2 (first event is `INTENT_RECORDED`), I3 (state matches the last event), I4 (events form a valid path), I5 (evidence fields) and I8 (at most one `RESTART_IN_DOUBT`). The check is report-only (UD-12): it never changes an exit code or a row. Unfinished rows left by a crash are valid input and are not reported.
+
 ## Epoch
 
 The first successful creation stores lease epoch 1. Every later open increments the epoch and installs a new token while holding the lock. `journal verify` and `report schema` are opens, so they increment the epoch. Do not treat them as read-only.

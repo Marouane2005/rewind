@@ -10,6 +10,11 @@
 - A journal that declares a newer schema version than this build supports is refused without being modified.
 - A Phase 1 build reports a version 2 journal as a DDL fingerprint mismatch. This is expected.
 
+### Restart classification
+
+- `rewind proxy` now classifies unfinished tool calls at start, in a separate fenced write after adoption and before the upstream starts. Every row left in `INTENT_RECORDED`, `FORWARDED` or `CANCEL_REQUESTED` by a previous lease holder becomes `IN_DOUBT` with one `RESTART_IN_DOUBT` event. It sends nothing upstream, never retries and resolves nothing. A second start changes nothing. A failure exits 2 before the upstream starts. One `rewind: restart classification: N row(s) set to IN_DOUBT` line goes to stderr.
+- `rewind journal verify` lists violated data invariants (I1 to I5, I8) after the report. It is report-only and does not change the exit code. `verify`, `report schema` and `journal init` never classify.
+
 ### Durability and corruption
 
 - Every SQLite error while opening, verifying or adopting a journal is classified: corruption (`SQLITE_CORRUPT`, `SQLITE_NOTADB`), operational (busy, full, I/O, permission and similar), or unclassified. The CLI prints one `rewind:` line naming the category and the SQLite error and exits 2. Damaged pages used to end in a traceback and exit 1. The database file is not modified.

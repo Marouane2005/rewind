@@ -25,7 +25,7 @@ Details: `docs/PHASE_2_SPEC.md` (requirements, invariants, decisions) and `docs/
 | UD-9 | Darwin sets `PRAGMA fullfsync=ON` with read-back; the cost is measured on both macOS runners and reported, not claimed. | P2-R23 |
 | UD-10 | `PRAGMA quick_check` at `verify` and `proxy` open. | P2-R26 |
 | UD-11 | Refuse to bootstrap beside a non-empty orphan `<db>-wal`. | P2-R27 |
-| UD-12 | Invariants I1 to I12 are checked by the test suite; `journal verify` reports them without enforcing them. | 6.1 |
+| UD-12 | Invariants I1 to I12 are checked by the test suite. `journal verify` reports the six that one journal shows by itself (I1 to I5 and I8) without enforcing them. | 6.1 |
 | UD-13 | Defer read-only inspection: every open still increments the epoch. | 4.1 |
 | UD-14, UD-15 | `transactions.state = 'CLOSED'` stays unwritten. The post-`CANCEL_REQUESTED` response handling is kept and revisited in Phase 3. | 2.6 |
 | UD-16 | The power-loss harness (P2-54) is optional and not an acceptance gate. | 6.5 |
@@ -59,11 +59,13 @@ The job is built in five phases on branch `phase-2`. Each phase ends with pytest
 | 2 | **Schema v2, version gate, migration.** Frozen `schema_v1.sql` plus v2 `schema.sql`; version-dispatching verification; `UnsupportedSchemaVersionError`, `MigrationRequiredError`; bootstrap at v2; explicit `rewind journal migrate` with mandatory backup; proxy refusal of v1; the fingerprint quoting trap of spec 5.3 (P2-63 guard); frozen-Phase-1 refusal CI test (UD-17). | UD-4, UD-6, UD-7, UD-8, UD-17 | P2-01, P2-02, P2-36, P2-41, P2-45, P2-60 to P2-75 |
 | 3 | **Durability and corruption.** `synchronous=FULL` read-back; `fullfsync` on Darwin with read-back (UD-9); `quick_check` (UD-10); orphan-WAL guard (UD-11); every corruption, "not a database" or damaged-page error becomes `JournalCorruptionError` with exit 2 and no traceback; report `durability` section (UD-22). | UD-9, UD-10, UD-11, UD-22 | P2-05, P2-06, P2-30 to P2-35, P2-50 to P2-53 |
 | 4 | **Restart classification at `rewind proxy` start only.** Fenced write, `RESTART_IN_DOUBT`, `IN_DOUBT` only, stderr count; invariants I1 to I12 asserted in tests and reported (not enforced) by `journal verify` (UD-12). | UD-3, UD-4, UD-5, UD-12 | P2-03, P2-04, P2-10 to P2-22, P2-37, P2-40, P2-42 to P2-44, P2-46 |
-| 5 | **Docs and acceptance record.** `docs/durability.md`, `docs/migration.md`, `docs/PHASE_2_ACCEPTANCE.md` with traceability from actual runs, spec and test-plan status updates. | UD-16 | P2-54 report (run or not run) |
+| 5 | **Docs and acceptance record.** `docs/durability.md`, `docs/migration.md`, `docs/PHASE_2_ACCEPTANCE.md` with traceability from actual runs, README, CHANGELOG, operations, schema, architecture, platform and threat-model updates, version 0.2.0. | UD-16 | P2-50 (substitute tracer), P2-54 report (not run) |
 
 ```text
 1 ──► 2 ──► 3 ──► 4 ──► 5
 ```
+
+All five phases are built on branch `phase-2`. Section 8 records how the result differs from this plan.
 
 Phases 3 and 4 are independent of each other apart from the event type delivered in phase 2, but they are built in this order so every corruption path is clean before classification writes to the journal.
 
@@ -90,3 +92,24 @@ Phases 3 and 4 are independent of each other apart from the event type delivered
 ## 7. Observations on Phase 1 documents (not changed)
 
 Phase 1 documents are frozen. Two statements are out of date after the merge and may merit a separate owner-approved correction: `docs/PHASE_1_ACCEPTANCE.md:3` ("Merge of this branch is still pending.") and `CHANGELOG.md:5` ("This branch is not merged yet."). `docs/commercialization-roadmap.md:5` calls the Phase 1 journal durable without the macOS qualification in spec section 2.8.
+
+## 8. What was built, and where it differs from this plan
+
+This section is written from the finished branch. Where it disagrees with an earlier section of this review, this section is correct. The spec still wins over both.
+
+Built as planned:
+
+- Schema v2 (two CHECK changes, 21 objects), the version gate with `UnsupportedSchemaVersionError` and `MigrationRequiredError`, bootstrap at v2, `rewind journal migrate` with the mandatory backup (`journal/migrate.py`, `journal/backup.py`), the frozen v1 reference (`journal/schema_v1.sql`), and the frozen-Phase-1 refusal test (P2-69).
+- `synchronous=FULL` read-back, Darwin `fullfsync` with read-back, `quick_check` at `verify` and `proxy`, the orphan-WAL refusal, the SQLite error mapping (`journal/sqlerrors.py`) and the report `durability` section.
+- `Journal.classify_orphans()` in `journal/store.py`, called from `rewind proxy` after adoption and before the upstream starts. It prints one `rewind: restart classification: N row(s) set to IN_DOUBT` line. The exact wording of that line is an implementation choice. The spec fixes only that there is one `rewind:` line.
+- Crash tests with a real `SIGKILL` at named points (CP1 to CP8, CP7 being the clean completion), driven by a test-side launcher. There are no production hooks.
+
+Differences:
+
+1. **`journal verify` reports I1 to I5 and I8 only** (`journal/invariants.py`). I6, I7, I9 and I10 need history or live state that one closed journal does not show. The test-side checker covers I1 to I12.
+2. **The H6 tracer is `LD_PRELOAD`, not `strace`** (P2-50), because `strace` was not installed. It shows call order only. P2-68's backup flush order is checked by logging at function level.
+3. **Two Phase 1 assertions changed** in `tests/integration/test_schema.py` (a new journal is version 2, P2-R5). The rest of the Phase 1 suite passes unmodified. Details are in `docs/PHASE_2_ACCEPTANCE.md` note 1.
+4. **P2-54 was not built or run** (UD-16, optional).
+5. **`rewind report schema` still prints `phase: 1`.** Changing it is an observable change that spec section 7 does not list.
+6. **macOS and Python 3.11/3.13 have not been seen.** All local runs are Linux, Python 3.12. The CI results are pending.
+7. **The version is 0.2.0** and the package description names the durable journal.

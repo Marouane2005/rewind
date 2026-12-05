@@ -1,0 +1,134 @@
+"""H3: journal invariant checker (spec 6.1, I1-I10).
+
+Reads through a separate read-only connection, never through ``Journal``, so it
+takes no lease and does not change the epoch. I11 and I12 need the receipt log
+and the client transcript and are not checked here.
+"""
+
+from __future__ import annotations
+
+import itertools
+import sqlite3
+from pathlib import Path
+
+from tests.support.snapshots import events as read_events
+from tests.support.snapshots import ro_connect, verify_version
+
+Violation = tuple[str, tuple[str, ...]]
+
+_EVENT_STATE = {
+    "INTENT_RECORDED": "INTENT_RECORDED",
+    "FORWARDED": "FORWARDED",
+    "RESPONSE_OBSERVED": "RESPONSE_OBSERVED",
+    "CANCEL_REQUESTED": "CANCEL_REQUESTED",
+    "TRANSPORT_LOST": "IN_DOUBT",
+    "RESTART_IN_DOUBT": "IN_DOUBT",
+}
+_PENDING = ("INTENT_RECORDED", "FORWARDED", "CANCEL_REQUESTED")
+_EDGES = {
+    ("INTENT_RECORDED", "FORWARDED"),
+    ("INTENT_RECORDED", "CANCEL_REQUESTED"),
+    ("FORWARDED", "RESPONSE_OBSERVED"),
+    ("FORWARDED", "CANCEL_REQUESTED"),
+    *((state, "IN_DOUBT") for state in _PENDING),
+}
+
+
+class InvariantViolation(AssertionError):
+    pass
+
+
+def violations(
+    db: Path,
+    *,
+    previous_epoch: int | None = None,
+    expect_epoch: int | None = None,
+    prior_events: list[dict[str, object]] | None = None,
+    classified_tx_ids: frozenset[str] | None = None,
+) -> set[Violation]:
+    """Return the violated invariants as ``(id, key)`` pairs.
+
+    ``prior_events`` (events read before the operation under test) enables I6.
+    ``classified_tx_ids`` (the current session's transactions) enables I7.
+    """
+
+    found: set[Violation] = set()
+    conn = ro_connect(db)
+    try:
+        rows = conn.execute("SELECT call_id, tx_id, state FROM tool_calls ORDER BY rowid").fetchall()
+        for call_id, tx_id, state in rows:
+            key = (str(call_id), str(tx_id))
+            evs = conn.execute(
+                "SELECT seq, event_type, evidence_kind, payload_sha256 FROM journal_events "
+                "WHERE call_id = ? AND tx_id = ? ORDER BY seq",
+                key,
+            ).fetchall()
+            _check_row(found, key, str(state), evs, classified_tx_ids)
+        epoch = int(conn.execute("SELECT epoch FROM proxy_leases WHERE id = 1").fetchone()[0])
+    finally:
+        conn.close()
+    if previous_epoch is not None and epoch < previous_epoch:
+        found.add(("I9", (str(epoch),)))
+    if expect_epoch is not None and epoch != expect_epoch:
+        found.add(("I9", (str(epoch),)))
+    if prior_events is not None:
+        current = {int(e["event_id"]): e for e in read_events(db)}  # type: ignore[call-overload]
+        for old in prior_events:
+            if current.get(int(old["event_id"])) != old:  # type: ignore[call-overload]
+                found.add(("I6", (str(old["event_id"]),)))
+    version = _declared(db)
+    try:
+        verify_version(db, version)
+    except Exception:
+        found.add(("I10", (str(version),)))
+    return found
+
+
+def _declared(db: Path) -> int:
+    conn = ro_connect(db)
+    try:
+        return int(conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _check_row(
+    found: set[Violation],
+    key: tuple[str, str],
+    state: str,
+    evs: list[sqlite3.Row],
+    classified_tx_ids: frozenset[str] | None,
+) -> None:
+    if not evs:
+        found.add(("I1", key))
+        return
+    seqs = [int(e[0]) for e in evs]
+    if seqs != list(range(1, len(evs) + 1)):
+        found.add(("I1", key))
+    types = [str(e[1]) for e in evs]
+    if types[0] != "INTENT_RECORDED":
+        found.add(("I2", key))
+    if _EVENT_STATE.get(types[-1]) != state:
+        found.add(("I3", key))
+    implied = [_EVENT_STATE.get(t) for t in types]
+    if any(s is None for s in implied) or any((a, b) not in _EDGES for a, b in itertools.pairwise(implied)):
+        found.add(("I4", key))
+    for _seq, event_type, evidence, sha in evs:
+        if event_type == "RESPONSE_OBSERVED" and (
+            evidence != "RESPONSE_CONFIRMED" or sha is None or len(str(sha)) != 64
+        ):
+            found.add(("I5", key))
+        if event_type == "RESTART_IN_DOUBT" and (evidence is not None or sha is not None):
+            found.add(("I5", key))
+    if types.count("RESTART_IN_DOUBT") > 1:
+        found.add(("I8", key))
+    if classified_tx_ids is not None and state in _PENDING and key[1] not in classified_tx_ids:
+        found.add(("I7", key))
+
+
+def assert_valid(db: Path, **kwargs: object) -> None:
+    """Strict mode: fail on any violation or on any SQLite error while reading."""
+
+    found = violations(db, **kwargs)  # type: ignore[arg-type]
+    if found:
+        raise InvariantViolation(f"journal invariants violated: {sorted(found)}")

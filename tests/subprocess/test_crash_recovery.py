@@ -3,7 +3,7 @@
 The proxy is launched through H1 with a named kill point (a wrapped journal function in the child, no
 production hook), a fake upstream that logs every message it receives (H2), and a client transcript (H7).
 After the kill a plain proxy is started on the same journal. Rows, events, receipts, the transcript and
-invariants I1-I12 are then asserted. Waits are condition polls, never fixed sleeps.
+invariants INTENT1-INTENT12 are then asserted. Waits are condition polls, never fixed sleeps.
 
 P2-03, P2-10 to P2-16, P2-21, P2-22 (CP7 is the clean completion of P2-03 and P2-22).
 """
@@ -34,7 +34,7 @@ from tests.support.invariants import assert_valid, check_no_false_completion, ch
 from tests.support.launcher import Fault
 from tests.support.proc import handshake
 
-I, F, C, R, O = (
+INTENT, F, C, R, OBSERVED = (
     "INTENT_RECORDED",
     "FORWARDED",
     "CANCEL_REQUESTED",
@@ -57,24 +57,24 @@ class CrashPoint:
 
 CRASH_POINTS = {
     "CP1": CrashPoint(
-        kill_at(f"{STORE}:_append_event", when="after", arg_index=3, arg_equals=I), "echo", None, [], None, 0, 0
+        kill_at(f"{STORE}:_append_event", when="after", arg_index=3, arg_equals=INTENT), "echo", None, [], None, 0, 0
     ),
     "CP2": CrashPoint(
-        kill_at(f"{STORE}:Journal.record_tool_intent", when="after"), "echo", I, [I, R], "IN_DOUBT", 0, 1
+        kill_at(f"{STORE}:Journal.record_tool_intent", when="after"), "echo", INTENT, [INTENT, R], "IN_DOUBT", 0, 1
     ),
-    "CP3": CrashPoint(mark_state_fault(F, when="before"), "echo", I, [I, R], "IN_DOUBT", 1, 1),
-    "CP4": CrashPoint(mark_state_fault(F), "hold-call", F, [I, F, R], "IN_DOUBT", 1, 1),
+    "CP3": CrashPoint(mark_state_fault(F, when="before"), "echo", INTENT, [INTENT, R], "IN_DOUBT", 1, 1),
+    "CP4": CrashPoint(mark_state_fault(F), "hold-call", F, [INTENT, F, R], "IN_DOUBT", 1, 1),
     "CP5": CrashPoint(
-        kill_at(f"{STORE}:_append_event", when="after", arg_index=3, arg_equals=O),
+        kill_at(f"{STORE}:_append_event", when="after", arg_index=3, arg_equals=OBSERVED),
         "echo",
         F,
-        [I, F, R],
+        [INTENT, F, R],
         "IN_DOUBT",
         1,
         1,
     ),
-    "CP6": CrashPoint(mark_state_fault(O), "echo", O, [I, F, O], O, 1, 0),
-    "CP8": CrashPoint(mark_state_fault(C), "hold-call", C, [I, F, C, R], "IN_DOUBT", 1, 1, cancel=True),
+    "CP6": CrashPoint(mark_state_fault(OBSERVED), "echo", OBSERVED, [INTENT, F, OBSERVED], OBSERVED, 1, 0),
+    "CP8": CrashPoint(mark_state_fault(C), "hold-call", C, [INTENT, F, C, R], "IN_DOUBT", 1, 1, cancel=True),
 }
 TEST_ID = {
     "CP1": "P2-10",
@@ -188,9 +188,9 @@ def test_p2_03_clean_session_three_calls(tmp_path: Path) -> None:
     per_call: dict[str, list[str]] = {}
     for event in events:
         per_call.setdefault(str(event["call_id"]), []).append(str(event["event_type"]))
-        if event["event_type"] == O:
+        if event["event_type"] == OBSERVED:
             assert event["evidence_kind"] == "RESPONSE_CONFIRMED" and len(str(event["payload_sha256"])) == 64
-    assert list(per_call.values()) == [[I, F, O]] * 3
+    assert list(per_call.values()) == [[INTENT, F, OBSERVED]] * 3
     assert sum(1 for f in frames if "result" in f and f.get("id") != 1) == 3
     assert_valid(db)
     check_write_ahead_intent(db, receipts.tool_calls())

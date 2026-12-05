@@ -102,7 +102,7 @@ def _make_unsupported(db: Path, version: int) -> None:
     assert not Path(str(db) + "-wal").exists()
 
 
-@pytest.mark.parametrize("command", ["verify", "proxy"])
+@pytest.mark.parametrize("command", ["verify", "proxy", "migrate"])
 def test_p2_62_newer_version_is_refused_without_modifying_the_file(tmp_path: Path, command: str) -> None:
     db = tmp_path / "journal.sqlite"
     _make_unsupported(db, 3)

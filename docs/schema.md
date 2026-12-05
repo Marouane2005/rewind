@@ -1,6 +1,19 @@
 # Journal schema
 
-`src/rewind/journal/schema.sql` is schema version 1. A new database is one with no user objects in `sqlite_master`. Bootstrap creates the schema and seeds `schema_meta.schema_version = 1` and `proxy_leases.epoch = 1` in one transaction. An existing database is verified and is never rebuilt over.
+`src/rewind/journal/schema.sql` is schema version 2, the current version. `src/rewind/journal/schema_v1.sql` is the frozen Phase 1 text. It is kept only so a version 1 journal can be verified before migration and so tests can build one. A new database is one with no user objects in `sqlite_master`. Bootstrap creates version 2 directly (it never goes through version 1) and seeds `schema_meta.schema_version = 2` and `proxy_leases.epoch = 1` in one transaction. An existing database is verified and is never rebuilt over.
+
+## Version 2
+
+Version 2 differs from version 1 in exactly two places:
+
+1. `schema_meta.schema_version` has `CHECK (schema_version = 2)`.
+2. The `journal_events.event_type` check also accepts `RESTART_IN_DOUBT`, the event that restart classification appends.
+
+Nothing else changed: no new table, index or trigger, and `tool_calls` is untouched (its state check already contains `IN_DOUBT`). The inventory stays at 21 objects. The version lives in `schema_meta` only. `PRAGMA user_version` is not used. A migration overwrites `schema_meta.applied_at` and keeps no history table.
+
+Verification dispatches on the declared version. Version 2 is checked against `schema.sql`, version 1 against `schema_v1.sql`. A version below 1 or an unreadable value is corruption. A version above 2 raises `UnsupportedSchemaVersionError`, and a version 1 journal raises `MigrationRequiredError` where migration is required (see [migration.md](migration.md)). A Phase 1 build sees a version 2 journal as a DDL fingerprint mismatch and does not modify it.
+
+The migration rebuilds `journal_events` and `schema_meta` by renaming the old table away and creating the new one from the exact version 2 text. It never renames a new table into place, because `ALTER TABLE ... RENAME` writes a quoted name that would not match the canonical fingerprint. Neither table is a foreign key parent, so foreign keys stay on. A test compares a migrated journal with a freshly created one (identical fingerprints, columns, foreign keys and indexes).
 
 Connection settings, applied before `BEGIN IMMEDIATE`:
 
@@ -8,6 +21,7 @@ Connection settings, applied before `BEGIN IMMEDIATE`:
 - `synchronous=FULL` (2)
 - `foreign_keys=ON` (1)
 - `busy_timeout=5000`
+- `fullfsync=ON` on macOS only
 
 ## Inventory
 
@@ -83,8 +97,14 @@ Verification compares the live database with a reference built from `schema.sql`
 - `PRAGMA foreign_key_list`
 - `PRAGMA index_list` and `PRAGMA index_info`
 - `PRAGMA foreign_key_check`
-- schema version 1 and a lease row
+- the declared schema version (2, or 1 only before migration) and a lease row
 
 The canonical form preserves string literals and quoted identifiers, drops comments outside them, and rejoins tokens with single spaces. It does not reorder expressions. A formatting-only edit matches. A changed token does not.
 
 Any mismatch raises `JournalCorruptionError`.
+
+`rewind journal verify` and `rewind proxy` also run `PRAGMA quick_check` in the adoption transaction, which reads pages that the schema comparison does not. `rewind journal verify` additionally reports data invariants that one journal can show by itself: I1 (events numbered 1 to n), I2 (first event is `INTENT_RECORDED`), I3 (state matches the last event), I4 (events form a valid path), I5 (evidence fields) and I8 (at most one `RESTART_IN_DOUBT`). The report does not change an exit code or a row.
+
+## Tool-call states and restart
+
+`INTENT_RECORDED`, `FORWARDED` and `CANCEL_REQUESTED` are non-terminal. When `rewind proxy` starts on an existing journal, rows that a previous lease holder left in one of those states become `IN_DOUBT`, each with one `RESTART_IN_DOUBT` event whose evidence kind and payload hash are NULL. Nothing is sent upstream, retried or resolved.

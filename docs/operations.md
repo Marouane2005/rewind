@@ -6,7 +6,10 @@
 | --- | --- |
 | `<db>` | SQLite database, created mode `0600` |
 | `<db>.lock` | Single-writer lock file, created mode `0600` |
-| `<db>-wal`, `<db>-shm` | SQLite WAL files while the database is open |
+| `<db>-wal`, `<db>-shm` | SQLite WAL files. `<db>-wal` can hold committed records that are not yet in `<db>` |
+| `<db>.v1-backup-<UTC>-e<epoch>` | Backup written by `rewind journal migrate`. Never read or deleted by REWIND |
+
+`<db>`, `<db>-wal`, `<db>-shm` and `<db>.lock` together form the journal. **Never copy `<db>` without `<db>-wal`** while a process has it open or after a crash: committed transactions can exist only in the WAL, and a copy without it silently loses them. See [durability.md](durability.md).
 
 The parent directory must already exist. REWIND does not create it. The filesystem of the deepest existing ancestor must be on the allowlist in [platform-support.md](platform-support.md).
 
@@ -18,7 +21,19 @@ The parent directory must already exist. REWIND does not create it. The filesyst
 | --- | --- |
 | 0 | Clean shutdown; every forwarded client request completed |
 | 1 | Protocol or upstream failure, the upstream command could not be started, or requests were still pending at shutdown |
-| 2 | Usage error, bad contract, busy lock, unreadable or damaged journal, unsupported platform, or unsupported filesystem |
+| 2 | Usage error, bad contract, busy lock, unreadable or damaged journal, journal that needs migration or has an unsupported version, failed migration, unsupported platform, or unsupported filesystem |
+
+Every exit-2 journal failure prints one `rewind:` line on stderr and no traceback, before any JSON-RPC frame. The error types behind it:
+
+| Error | Exit | When |
+| --- | --- | --- |
+| `LeaseBusyError` | 2 | Another process holds `<db>.lock` |
+| `MigrationRequiredError` | 2 | `rewind proxy` or `rewind journal init` on a version 1 journal. The message names `rewind journal migrate` |
+| `UnsupportedSchemaVersionError` | 2 | The journal declares a version newer than this build supports. Nothing is modified |
+| `MigrationError` | 2 | Backup or migration failed. Category `operational` for disk, I/O or permission failures, `migration` for everything else. The journal is unchanged |
+| `JournalOperationalError` | 2 | Busy, full, I/O, permission, read-only or similar SQLite failure outside migration |
+| `JournalCorruptionError` | 2 | Damaged pages, a file that is not a database, a schema mismatch, a failed `quick_check`, an orphan WAL, or a version 1 journal that fails verification before migration |
+| `JournalError` | 2 | Any other SQLite error (`unclassified SQLite error`) |
 
 Stdin and stdout may be pipes, sockets, terminals, or regular files (`rewind proxy ... > replies.jsonl`). The proxy forwards frames as they arrive and does not wait for the initialize reply before reading the next line, so a client must wait for that reply before it sends `notifications/initialized`, as the MCP lifecycle requires. A pre-recorded request file is therefore only suitable for requests that do not need the handshake, such as `ping`.
 
@@ -74,9 +89,18 @@ Closing the client stdin asks the proxy to close the upstream stdin and wait up 
 
 A pending call that never receives a durable `RESPONSE_OBSERVED` is not completed by shutdown. The proxy tries to move it to `IN_DOUBT`. If that write fails, the client still receives `-32014` and the row is left as it was.
 
-## Upgrades
+## Upgrades and migration
 
-Schema version 1 is the only accepted version. A future version must fail closed on this build rather than migrating in place. There is no migration tool in Phase 1.
+A new journal is created at schema version 2. Version 1 (Phase 1) is the only older version. `rewind proxy` and `rewind journal init` refuse it with `MigrationRequiredError`. A newer version fails closed with `UnsupportedSchemaVersionError` and is never modified. Migration is the explicit, forward-only command `rewind journal migrate --db PATH`.
+
+Procedure (details and failure table in [migration.md](migration.md)):
+
+1. Stop every process that uses the journal. A held lock makes `migrate` fail at once with exit 2.
+2. Leave room next to the database for a full copy.
+3. Run `rewind journal migrate --db PATH`. It takes the lock, writes and verifies the mandatory backup `<db>.v1-backup-<UTC>-e<epoch>` (mode `0600`, refused if the name exists, never replaced), migrates in one transaction, verifies the result as version 2, and prints the new version, the epoch and the backup path.
+4. Keep the backup until the new journal has been checked. REWIND never reads or deletes it.
+
+Any failure rolls back and leaves a verified version 1 journal with its old epoch. A journal that already is version 2 is only adopted (epoch + 1): no DDL, no backup. There is no downgrade: a Phase 1 build reports a version 2 journal as damaged. Restore the backup to go back; later records are not in it.
 
 ## State transitions
 

@@ -14,3 +14,9 @@ build/
 *.lock
 .coverage
 htmlcov/
+.venv*/
+venv/
+.rewind-demo-*/
+.DS_Store
+.idea/
+.vscode/

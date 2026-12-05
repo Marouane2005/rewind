@@ -66,6 +66,9 @@ jobs:
             require_overmount: ""
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The Phase 2 tests extract the frozen Phase 1 sources from git history.
+          fetch-depth: 0
       - name: Confirm architecture
         run: |
           echo "uname -m=$(uname -m)"
@@ -85,6 +88,7 @@ jobs:
         env:
           REWIND_EXPECT_MACHINE: ${{ matrix.arch }}
           REWIND_REQUIRE_LIVE_OVERMOUNT: ${{ matrix.require_overmount }}
+          REWIND_REQUIRE_FROZEN_PHASE1: ${{ matrix.require_overmount }}
         run: python -m pytest -rs
 
   package:

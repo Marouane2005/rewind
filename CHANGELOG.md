@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Schema version 2
+
+- A new journal is created at schema version 2. Version 2 adds the `RESTART_IN_DOUBT` event type and moves the `schema_meta` version check to 2; the object inventory is unchanged (9 tables, 8 triggers, 4 indexes).
+- `rewind journal migrate --db PATH` upgrades a version 1 journal. It writes and verifies a backup next to the journal first (it refuses to run if the backup name already exists), migrates in one transaction, verifies the result as version 2 and prints the backup path. There is no downgrade.
+- `rewind proxy` and `rewind journal init` refuse a version 1 journal and name the migrate command. `rewind journal verify` and `rewind report schema` still open one and report `migration_required`.
+- A journal that declares a newer schema version than this build supports is refused without being modified.
+- A Phase 1 build reports a version 2 journal as a DDL fingerprint mismatch. This is expected.
+
 ### Fixed
 
 - Opening a journal in an unwritable directory, or any other OS or SQLite failure while taking the lock or connecting, raised a raw traceback. It is now a `JournalError`, so the CLI prints one `rewind:` line and exits 2.

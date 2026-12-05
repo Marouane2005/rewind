@@ -85,7 +85,7 @@ class FrameDecoder:
 
 def encode_frame(message: object, max_frame_bytes: int) -> bytes | None:
     try:
-        payload = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        payload = json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except (TypeError, ValueError):
         return None
     if len(payload) > max_frame_bytes:

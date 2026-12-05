@@ -6,22 +6,59 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from rewind.errors import JournalCorruptionError, SchemaDefinitionError
+from rewind.errors import JournalCorruptionError, SchemaDefinitionError, UnsupportedSchemaVersionError
 from rewind.journal.canonical import fingerprint_sql
 from rewind.journal.inventory import EXPECTED_INDEXES, EXPECTED_TABLES, EXPECTED_TRIGGERS
+from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.sqlsplit import split_sql_statements
 
+# One frozen reference DDL per supported schema version. Version 1 is
+# byte-identical to the Phase 1 schema.sql; version 2 is schema.sql.
+SCHEMA_FILES = {1: "schema_v1.sql", 2: "schema.sql"}
+LATEST_SCHEMA_VERSION = max(SCHEMA_FILES)
 
-def load_schema_sql() -> str:
-    path = Path(__file__).with_name("schema.sql")
-    text = path.read_text(encoding="utf-8")
+
+def load_schema_sql(version: int = LATEST_SCHEMA_VERSION) -> str:
+    name = SCHEMA_FILES.get(version)
+    if name is None:
+        raise SchemaDefinitionError(f"no reference schema for version {version}")
+    text = Path(__file__).with_name(name).read_text(encoding="utf-8")
     if "pragma" in text.lower():
-        raise SchemaDefinitionError("schema.sql must not contain PRAGMA statements")
+        raise SchemaDefinitionError(f"{name} must not contain PRAGMA statements")
     return text
 
 
-def schema_statements() -> list[str]:
-    return split_sql_statements(load_schema_sql())
+def schema_statements(version: int = LATEST_SCHEMA_VERSION) -> list[str]:
+    return split_sql_statements(load_schema_sql(version))
+
+
+def read_declared_version(conn: sqlite3.Connection) -> int:
+    """Return ``schema_meta.schema_version`` without writing.
+
+    A missing table or row, or a value that is not an integer below one, is
+    corruption. A version newer than this build supports raises
+    ``UnsupportedSchemaVersionError``. A SQLite error is classified by the
+    SQLite error rules rather than assumed to be corruption.
+    """
+
+    try:
+        present = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_meta'").fetchone()
+        if present is None:
+            raise JournalCorruptionError("schema_meta table is missing")
+        row = conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()
+    except sqlite3.Error as exc:
+        raise classify_sqlite_error(exc) from exc
+    if row is None:
+        raise JournalCorruptionError("schema_meta has no row for id 1")
+    value = row[0]
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise JournalCorruptionError("unsupported or missing schema version")
+    if value > LATEST_SCHEMA_VERSION:
+        raise UnsupportedSchemaVersionError(
+            f"unsupported schema version {value}: this build supports versions 1 to {LATEST_SCHEMA_VERSION}; "
+            "the journal was not modified"
+        )
+    return value
 
 
 def _user_objects(conn: sqlite3.Connection) -> list[tuple[str, str, str | None]]:
@@ -51,11 +88,13 @@ def assert_expected_inventory(objects: list[tuple[str, str, str | None]]) -> Non
         raise SchemaDefinitionError(f"expected 21 explicit schema objects, found {len(explicit)}")
 
 
-def build_reference_connection() -> sqlite3.Connection:
+def build_reference_connection(version: int = LATEST_SCHEMA_VERSION) -> sqlite3.Connection:
+    """Build the reference by executing the packaged DDL, so it holds exactly what SQLite stores."""
+
     conn = sqlite3.connect(":memory:", isolation_level=None)
     try:
         conn.execute("PRAGMA foreign_keys=ON")
-        for statement in schema_statements():
+        for statement in schema_statements(version):
             conn.execute(statement)
         objects = _user_objects(conn)
         assert_expected_inventory(objects)
@@ -94,8 +133,12 @@ def _indexes(conn: sqlite3.Connection, table: str) -> list[tuple[Any, ...]]:
     return described
 
 
-def verify_connection(conn: sqlite3.Connection, reference: sqlite3.Connection) -> None:
-    """Raise JournalCorruptionError unless conn matches the packaged schema."""
+def verify_connection(
+    conn: sqlite3.Connection,
+    reference: sqlite3.Connection,
+    version: int = LATEST_SCHEMA_VERSION,
+) -> None:
+    """Raise JournalCorruptionError unless conn matches the reference for ``version``."""
 
     live_objects = _user_objects(conn)
     reference_objects = _user_objects(reference)
@@ -125,8 +168,8 @@ def verify_connection(conn: sqlite3.Connection, reference: sqlite3.Connection) -
     violations = conn.execute("PRAGMA foreign_key_check").fetchall()
     if violations:
         raise JournalCorruptionError("PRAGMA foreign_key_check reported violations")
-    version = conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()
-    if version is None or int(version[0]) != 1:
+    declared = conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()
+    if declared is None or int(declared[0]) != version:
         raise JournalCorruptionError("unsupported or missing schema version")
     lease = conn.execute("SELECT epoch, fence_token FROM proxy_leases WHERE id = 1").fetchone()
     if lease is None or int(lease[0]) < 1 or not str(lease[1]):

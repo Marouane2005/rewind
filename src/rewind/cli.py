@@ -242,11 +242,12 @@ def _journal(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="rewind journal",
         description=(
-            "Create or adopt (init) or verify a journal. Both take the single-writer lease; "
-            "opening an existing journal increments the fencing epoch."
+            "Create or adopt (init), verify, or migrate (migrate) a journal. Each takes the single-writer lease; "
+            "opening an existing journal increments the fencing epoch. migrate upgrades a schema version 1 "
+            "journal to version 2 after writing a backup next to it; it never downgrades."
         ),
     )
-    parser.add_argument("action", choices=("init", "verify"))
+    parser.add_argument("action", choices=("init", "verify", "migrate"))
     parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
     parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
     options = _parse(parser, argv)
@@ -256,12 +257,36 @@ def _journal(argv: list[str]) -> int:
         options.db,
         allow_tmpfs=options.allow_tmpfs,
         create=options.action == "init",
+        allow_older=options.action == "verify",
+        migrate=options.action == "migrate",
     )
     try:
-        print(render_report(journal.status(), "text"), end="")
+        if options.action == "migrate":
+            _print_migration(journal)
+        else:
+            print(render_report(journal.status(), "text"), end="")
     finally:
         journal.close()
     return 0
+
+
+def _print_migration(journal: Journal) -> None:
+    result = journal.migration
+    assert result is not None
+    for warning in result.warnings:
+        _stderr(f"warning: {warning}")
+    if result.already_current:
+        print(f"journal is already at schema version {result.to_version}; nothing to migrate")
+    else:
+        _stderr(
+            f"migrated journal schema version {result.from_version} -> {result.to_version} "
+            f"(lease epoch {result.epoch_before} -> {result.epoch_after}, applied_at {result.applied_at})"
+        )
+        print(f"migrated journal from schema version {result.from_version} to {result.to_version}")
+    print(f"schema_version: {result.to_version}")
+    print(f"lease_epoch: {result.epoch_after}")
+    if result.backup_path is not None:
+        print(f"backup: {result.backup_path}")
 
 
 def _report(argv: list[str]) -> int:
@@ -276,7 +301,7 @@ def _report(argv: list[str]) -> int:
     options = _parse(parser, argv)
     if isinstance(options, int):
         return options
-    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False)
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False, allow_older=True)
     try:
         print(render_report(journal.status(), options.format), end="")
     finally:
@@ -322,7 +347,7 @@ rewind {__version__} — transactional recovery proxy for MCP (phase 1: stdio pr
 
 usage:
   rewind proxy --db PATH --contract PATH [options] --upstream COMMAND...
-  rewind journal init|verify --db PATH [--allow-tmpfs]
+  rewind journal init|verify|migrate --db PATH [--allow-tmpfs]
   rewind report schema --db PATH [--format text|json|markdown] [--allow-tmpfs]
   rewind contract validate PATH
   rewind fs check PATH [--allow-tmpfs]
@@ -338,6 +363,8 @@ Options for proxy, before --upstream:
   --max-discovery-pages N   default {DEFAULT_MAX_DISCOVERY_PAGES}
 
 Run 'rewind COMMAND --help' for details on one command.
-Phase 1 does not retry ambiguous calls and does not execute compensation.
+REWIND does not retry ambiguous calls and does not execute compensation.
+'rewind journal migrate' upgrades a version 1 journal to version 2 (backup first, forward-only);
+'rewind proxy' refuses a version 1 journal until it is migrated.
 """
     print(text, end="")

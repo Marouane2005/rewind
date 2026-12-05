@@ -11,10 +11,10 @@ from __future__ import annotations
 import fcntl
 import os
 import secrets
+import shlex
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,21 +26,22 @@ from rewind.errors import (
     JournalError,
     LeaseBusyError,
     LeaseError,
+    MigrationRequiredError,
     StateTransitionError,
 )
 from rewind.journal.integrity import (
+    LATEST_SCHEMA_VERSION,
     build_reference_connection,
+    read_declared_version,
     schema_statements,
     verify_connection,
 )
 from rewind.journal.inventory import is_terminal_compensation
+from rewind.journal.migrate import MigrationResult, run_migration
+from rewind.journal.timeutil import utc_now
 from rewind.platform.filesystem import FilesystemReport, validate_database_directory
 
 __all__ = ["Journal", "effective_compensation", "is_terminal_compensation", "utc_now"]
-
-
-def utc_now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def effective_compensation(conn: sqlite3.Connection, compensation_id: str) -> tuple[int | None, int | None]:
@@ -90,6 +91,8 @@ class Journal:
         self._injected_mutation_skip = 0
         self._owns_lock = True
         self.after_fence: Any = None
+        self.schema_version: int | None = None
+        self.migration: MigrationResult | None = None
 
     @classmethod
     def open(
@@ -100,7 +103,17 @@ class Journal:
         create: bool = True,
         ddl_failure_at: int | None = None,
         check_same_thread: bool = True,
+        allow_older: bool = False,
+        migrate: bool = False,
     ) -> Journal:
+        """Open the journal and take the single-writer lease.
+
+        A journal at an older supported schema version is refused with
+        ``MigrationRequiredError`` unless ``allow_older`` is set (diagnostic
+        commands only) or ``migrate`` is set, which runs the one-way migration
+        and leaves its outcome in ``journal.migration``.
+        """
+
         path = Path(db_path)
         if path.exists() and not path.is_file():
             raise JournalError("database path exists and is not a file")
@@ -118,6 +131,8 @@ class Journal:
                 create=create,
                 ddl_failure_at=ddl_failure_at,
                 check_same_thread=check_same_thread,
+                allow_older=allow_older,
+                migrate=migrate,
             )
         except JournalError:
             journal.close()
@@ -349,6 +364,7 @@ class Journal:
             "phase": 1,
             "mcp_protocol": MCP_PROTOCOL_VERSION,
             "schema_version": None if version is None else int(version[0]),
+            "migration_required": version is not None and int(version[0]) < LATEST_SCHEMA_VERSION,
             "lease_epoch": self.epoch,
             "integrity": "ok",
             "counts": counts,
@@ -373,7 +389,15 @@ class Journal:
             },
         }
 
-    def _open_locked(self, *, create: bool, ddl_failure_at: int | None, check_same_thread: bool) -> None:
+    def _open_locked(
+        self,
+        *,
+        create: bool,
+        ddl_failure_at: int | None,
+        check_same_thread: bool,
+        allow_older: bool,
+        migrate: bool,
+    ) -> None:
         assert self._lock_path is not None
         assert self.db_path is not None
         previous_umask = os.umask(0o077)
@@ -409,29 +433,34 @@ class Journal:
             return
         if ddl_failure_at is not None:
             raise JournalError("DDL failure injection applies only to a new database")
-        self._adopt_existing()
+        if migrate:
+            self._migrate_existing()
+            return
+        self._adopt_existing(allow_older=allow_older)
 
     def _bootstrap_new(self, ddl_failure_at: int | None) -> None:
         conn = self.connection
         token = secrets.token_hex(32)
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for index, statement in enumerate(schema_statements()):
+            statements = schema_statements(LATEST_SCHEMA_VERSION)
+            for index, statement in enumerate(statements):
                 if ddl_failure_at is not None and index == ddl_failure_at:
                     raise InjectedDDLFailure(index)
                 conn.execute(statement)
-            if ddl_failure_at is not None and ddl_failure_at == len(schema_statements()):
+            if ddl_failure_at is not None and ddl_failure_at == len(statements):
                 raise InjectedDDLFailure(ddl_failure_at)
             _seed_metadata(
                 conn,
+                version=LATEST_SCHEMA_VERSION,
                 token=token,
                 epoch=1,
                 lock_dev=self.lock_dev or 0,
                 lock_ino=self.lock_ino or 0,
             )
-            reference = build_reference_connection()
+            reference = build_reference_connection(LATEST_SCHEMA_VERSION)
             try:
-                verify_connection(conn, reference)
+                verify_connection(conn, reference, LATEST_SCHEMA_VERSION)
             finally:
                 reference.close()
             conn.execute("COMMIT")
@@ -440,23 +469,55 @@ class Journal:
             raise
         self.epoch = 1
         self.token = token
+        self.schema_version = LATEST_SCHEMA_VERSION
 
-    def _adopt_existing(self) -> None:
-        """Verify the schema and install a new fencing token.
+    def _migrate_existing(self) -> None:
+        """Migrate an older journal, or adopt one that is already current."""
+
+        version = read_declared_version(self.connection)
+        if version == LATEST_SCHEMA_VERSION:
+            self._adopt_existing(allow_older=False)
+            assert self.epoch is not None
+            self.migration = MigrationResult(
+                from_version=version,
+                to_version=version,
+                epoch_before=self.epoch - 1,
+                epoch_after=self.epoch,
+                backup_path=None,
+                applied_at=None,
+                warnings=(),
+                already_current=True,
+            )
+            return
+        self.migration = run_migration(self, version)
+        self.schema_version = self.migration.to_version
+        self.epoch = self.migration.epoch_after
+        self.token = self.migration.fence_token
+
+    def _adopt_existing(self, *, allow_older: bool = False) -> None:
+        """Read the declared version, verify that exact version, install a new fencing token.
 
         This is the establishment write. Later mutations must use ``write()``,
-        which rechecks the token inside ``BEGIN IMMEDIATE``.
+        which rechecks the token inside ``BEGIN IMMEDIATE``. A refusal (newer
+        version, migration required, failed verification) rolls the
+        transaction back before the epoch changes.
         """
 
         conn = self.connection
-        reference = build_reference_connection()
         new_token = secrets.token_hex(32)
         conn.execute("BEGIN IMMEDIATE")
         try:
+            version = read_declared_version(conn)
+            reference = build_reference_connection(version)
             try:
-                verify_connection(conn, reference)
+                verify_connection(conn, reference, version)
             finally:
                 reference.close()
+            if version < LATEST_SCHEMA_VERSION and not allow_older:
+                raise MigrationRequiredError(
+                    f"journal is at schema version {version} and must be migrated first: "
+                    f"run 'rewind journal migrate --db {shlex.quote(str(self.db_path))}'"
+                )
             conn.execute(
                 """
                 UPDATE proxy_leases
@@ -479,6 +540,7 @@ class Journal:
             raise
         self.epoch = int(row[0])
         self.token = str(row[1])
+        self.schema_version = version
 
     def _assert_lock_inode(self) -> None:
         if self._lock_fd is None or self._lock_path is None:
@@ -532,6 +594,7 @@ def _configure_pragmas(conn: sqlite3.Connection) -> None:
 def _seed_metadata(
     conn: sqlite3.Connection,
     *,
+    version: int,
     token: str,
     epoch: int,
     lock_dev: int,
@@ -539,8 +602,8 @@ def _seed_metadata(
 ) -> None:
     now = utc_now()
     conn.execute(
-        "INSERT INTO schema_meta (id, schema_version, applied_at) VALUES (1, 1, ?)",
-        (now,),
+        "INSERT INTO schema_meta (id, schema_version, applied_at) VALUES (1, ?, ?)",
+        (version, now),
     )
     conn.execute(
         """

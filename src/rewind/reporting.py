@@ -24,6 +24,7 @@ def _text(report: dict[str, Any]) -> str:
         f"phase: {report['phase']}",
         f"mcp_protocol: {report['mcp_protocol']}",
         f"schema_version: {report['schema_version']}",
+        f"migration_required: {str(bool(report.get('migration_required'))).lower()}",
         f"lease_epoch: {report['lease_epoch']}",
         f"integrity: {report['integrity']}",
         f"tables: {counts['tables']}",
@@ -36,6 +37,8 @@ def _text(report: dict[str, Any]) -> str:
         "automatic_retry: false",
         "compensation_execution: false",
     ]
+    if report.get("migration_required"):
+        lines.append("migration required: run 'rewind journal migrate --db PATH' (a backup is written first)")
     return "\n".join(lines) + "\n"
 
 
@@ -46,6 +49,7 @@ def _markdown(report: dict[str, Any]) -> str:
         ("Phase", str(report["phase"])),
         ("MCP revision", str(report["mcp_protocol"])),
         ("Schema version", str(report["schema_version"])),
+        ("Migration required", str(bool(report.get("migration_required"))).lower()),
         ("Lease epoch", str(report["lease_epoch"])),
         ("Integrity", str(report["integrity"])),
         ("Tables", str(counts["tables"])),

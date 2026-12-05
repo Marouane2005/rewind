@@ -42,9 +42,8 @@ def test_epoch_fence_and_lock(tmp_path: Path) -> None:
     with pytest.raises(LeaseBusyError):
         Journal.open(db)
     second.token = "stale-token"
-    with pytest.raises(FencingError):
-        with second.write() as conn:
-            conn.execute("UPDATE schema_meta SET applied_at = 'changed'")
+    with pytest.raises(FencingError), second.write() as conn:
+        conn.execute("UPDATE schema_meta SET applied_at = 'changed'")
     applied = second.connection.execute("SELECT applied_at FROM schema_meta").fetchone()[0]
     assert applied != "changed"
     second.close()
@@ -53,19 +52,15 @@ def test_epoch_fence_and_lock(tmp_path: Path) -> None:
         "UPDATE proxy_leases SET fence_token = ? WHERE id = 1",
         ("hacked-token-value-0123456789abcdef",),
     )
-    with pytest.raises(FencingError):
-        with third.write() as conn:
-            conn.execute(
-                "INSERT INTO transactions (tx_id, session_id, state, created_at) VALUES ('t', 's', 'OPEN', 'now')"
-            )
+    with pytest.raises(FencingError), third.write() as conn:
+        conn.execute("INSERT INTO transactions (tx_id, session_id, state, created_at) VALUES ('t', 's', 'OPEN', 'now')")
     count = third.connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
     assert count == 0
     lock_path = Path(str(db) + ".lock")
     lock_path.unlink()
     lock_path.write_text("replaced", encoding="utf-8")
-    with pytest.raises(LeaseError):
-        with third.write() as conn:
-            conn.execute("SELECT 1")
+    with pytest.raises(LeaseError), third.write() as conn:
+        conn.execute("SELECT 1")
     third.close()
 
 

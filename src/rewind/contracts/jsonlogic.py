@@ -222,7 +222,7 @@ def _apply(operator: str, values: list[Any], data: Any) -> Any:
     if operator == "!!":
         return is_truthy(values[0])
     if operator == "+":
-        total = 0
+        total: int | float = 0
         for value in values:
             total += _number(value)
         return total
@@ -304,12 +304,12 @@ def _missing_some(data: Any, needed: Any, keys: Any) -> list[str]:
 def _compare(operator: str, left: Any, right: Any) -> bool:
     if _both_numbers(left, right) or (isinstance(left, str) and isinstance(right, str)):
         if operator == ">":
-            return left > right
+            return bool(left > right)
         if operator == ">=":
-            return left >= right
+            return bool(left >= right)
         if operator == "<":
-            return left < right
-        return left <= right
+            return bool(left < right)
+        return bool(left <= right)
     raise JsonLogicError("comparison requires two numbers or two strings")
 
 

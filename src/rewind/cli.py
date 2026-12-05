@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -185,10 +186,8 @@ async def _serve(
             await _terminate(process)
     finally:
         down_writer.close()
-        try:
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError, RuntimeError):
             await down_writer.wait_closed()
-        except (BrokenPipeError, ConnectionResetError, RuntimeError):
-            pass
 
 
 async def _run_session(

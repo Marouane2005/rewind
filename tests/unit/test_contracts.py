@@ -21,7 +21,7 @@ def test_examples_load() -> None:
 
 
 def test_yaml_rejects_aliases_duplicates_depth_and_size() -> None:
-    with pytest.raises(ContractError, match="aliases|anchors"):
+    with pytest.raises(ContractError, match=r"aliases|anchors"):
         load_contract_text("a: &id 1\nb: *id\n")
     with pytest.raises(ContractError, match="duplicate"):
         load_contract_text("a: 1\na: 2\n")

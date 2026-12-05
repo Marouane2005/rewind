@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import queue
 import select
 import sqlite3
 import time
@@ -104,10 +106,8 @@ def test_p10_utf8_and_large_frame_and_same_chunk(tmp_path: Path) -> None:
         later = json.dumps({"jsonrpc": "2.0", "id": 99, "method": "ping"}, separators=(",", ":")).encode()
         proc.send_bytes(small + b"\n" + (b"x" * (limit + 1)) + b"\n" + later + b"\n")
         messages = [proc.read_json(timeout=4)]
-        try:
+        with contextlib.suppress(queue.Empty, EOFError):
             messages.append(proc.read_json(timeout=2))
-        except Exception:
-            pass
         proc.wait(3)
     finally:
         proc.stop()

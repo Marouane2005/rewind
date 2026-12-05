@@ -84,7 +84,7 @@ def test_d13_fstatfs_errno_and_fd_closure(tmp_path: Path) -> None:
             ctypes.set_errno(errno.EIO)
             return -1
 
-    setattr(FakeLibc, "fstatfs$INODE64", FakeLibc.fstatfs)  # noqa: B010
+    setattr(FakeLibc, "fstatfs$INODE64", FakeLibc.fstatfs)
     FakeLibc.fstatfs64 = FakeLibc.fstatfs
 
     with pytest.raises(UnsupportedFilesystemError, match="errno 5"):
@@ -158,7 +158,7 @@ def test_fstatfs_symbol_is_selected_per_architecture() -> None:
         def __init__(self) -> None:
             self.fstatfs = _marked()
             self.fstatfs64 = _marked()
-            setattr(self, "fstatfs$INODE64", _marked())  # noqa: B010
+            setattr(self, "fstatfs$INODE64", _marked())
 
     arm = Lib()
     function, name = bind_fstatfs(arm, "arm64")

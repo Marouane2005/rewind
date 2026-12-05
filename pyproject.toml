@@ -28,8 +28,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "mypy>=1.10",
     "pytest>=8.0,<9",
     "ruff>=0.6,<1",
+    "types-jsonschema",
+    "types-PyYAML",
 ]
 
 [project.scripts]
@@ -48,13 +51,20 @@ rewind = ["py.typed", "journal/schema.sql"]
 testpaths = ["tests"]
 addopts = "-q"
 
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+strict = true
+
 [tool.ruff]
 target-version = "py311"
 line-length = 120
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "PIE", "RUF"]
+# Nested ifs and explicit if/else blocks are kept where they mirror a parallel chain of checks.
+ignore = ["SIM102", "SIM108"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011"]

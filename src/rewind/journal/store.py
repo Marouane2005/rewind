@@ -37,6 +37,8 @@ from rewind.journal.integrity import (
     schema_statements,
     verify_connection,
 )
+from rewind.journal.invariants import CHECKED as INVARIANTS_CHECKED
+from rewind.journal.invariants import data_violations
 from rewind.journal.inventory import is_terminal_compensation
 from rewind.journal.migrate import MigrationResult, run_migration
 from rewind.journal.sqlerrors import classify_sqlite_error
@@ -378,7 +380,9 @@ class Journal:
                 _append_event(conn, call_id, tx_id, "RESTART_IN_DOUBT", None, None)
         return len(pending)
 
-    def status(self) -> dict[str, Any]:
+    def status(self, *, include_invariants: bool = False) -> dict[str, Any]:
+        """Report the journal. ``include_invariants`` adds the read-only data-invariant check (UD-12)."""
+
         conn = self.connection
         version = conn.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()
         counts = {"tables": 0, "triggers": 0, "indexes": 0}
@@ -400,7 +404,7 @@ class Journal:
             elif kind == "index":
                 counts["indexes"] += 1
         filesystem = self.filesystem
-        return {
+        report: dict[str, Any] = {
             "product": "REWIND",
             "phase": 1,
             "mcp_protocol": MCP_PROTOCOL_VERSION,
@@ -430,6 +434,15 @@ class Journal:
                 "compensation_execution": False,
             },
         }
+        if include_invariants:
+            report["invariants"] = {
+                "checked": list(INVARIANTS_CHECKED),
+                "violations": [
+                    {"invariant": inv, "call_id": call_id, "tx_id": tx_id}
+                    for inv, call_id, tx_id in data_violations(conn)
+                ],
+            }
+        return report
 
     def _open_locked(
         self,

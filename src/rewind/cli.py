@@ -280,7 +280,9 @@ def _journal(argv: list[str]) -> int:
         if options.action == "migrate":
             _print_migration(journal)
         else:
-            print(render_report(journal.status(), "text"), end="")
+            # Report-only (UD-12): violations are listed and never change the exit status.
+            report = journal.status(include_invariants=options.action == "verify")
+            print(render_report(report, "text"), end="")
     finally:
         journal.close()
     return 0

@@ -42,6 +42,18 @@ def _durability_rows(report: dict[str, Any]) -> list[tuple[str, str, str]]:
     ]
 
 
+def _invariant_lines(report: dict[str, Any]) -> list[str]:
+    section = report.get("invariants")
+    if section is None:
+        return []
+    found = section["violations"]
+    if not found:
+        return ["invariants: ok"]
+    lines = [f"invariants: {len(found)} violation(s)"]
+    lines.extend(f"invariant_violation: {v['invariant']} call_id={v['call_id']} tx_id={v['tx_id']}" for v in found)
+    return lines
+
+
 def _text(report: dict[str, Any]) -> str:
     counts = report["counts"]
     filesystem = report.get("filesystem") or {}
@@ -64,6 +76,7 @@ def _text(report: dict[str, Any]) -> str:
         "compensation_execution: false",
     ]
     lines.extend(f"durability.{key}: {value}" for key, _label, value in _durability_rows(report))
+    lines.extend(_invariant_lines(report))
     if report.get("migration_required"):
         lines.append("migration required: run 'rewind journal migrate --db PATH' (a backup is written first)")
     return "\n".join(lines) + "\n"

@@ -1,4 +1,4 @@
-"""Command line interface for the phase 1 foundation."""
+"""Command line interface for REWIND."""
 
 from __future__ import annotations
 

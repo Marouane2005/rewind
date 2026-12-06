@@ -144,7 +144,7 @@ UNRESOLVED ──resolve──► RESOLVED(d1) ──resolve --supersede──�
 4. Append one `journal_events` row through `_append_event`: type `OPERATOR_RESOLVED`, `evidence_kind` equal to the row's `evidence` (NULL for `ACCEPTED_UNKNOWN`), `payload_sha256` NULL, the same `created_at`.
 5. Do not touch `tool_calls`. Commit.
 
-All steps commit together or not at all. The write goes through the fenced path (C9): a lost lease, a stale token or a changed lock inode raises `FencingError` and writes nothing. The CLI opens the journal with `quick_check` (UD-26), so damage that schema verification does not read is refused before the write. *Sources: C3, C4, C9, C10; `docs/PHASE_2_SPEC.md` section 2.5.*
+All steps commit together or not at all. The write goes through the fenced path (C9): a stale token or epoch raises `FencingError`, and a lock file that was replaced raises `LeaseError` (the Phase 2 behaviour of `Journal.write()`, unchanged); both write nothing. The CLI opens the journal with `quick_check` (UD-26), so damage that schema verification does not read is refused before the write. *Sources: C3, C4, C9, C10; `docs/PHASE_2_SPEC.md` section 2.5.*
 
 **P3-R7. Refusals.** Each of these ends in exit 2, one `rewind:` line on stderr, no traceback, and no row, event or state change:
 
@@ -229,7 +229,7 @@ Not changed: connection settings (C7), the fence, the filesystem allowlist (C14)
 | --- | --- |
 | Crash or error before `COMMIT` of a resolve | Neither the row nor the event exists. The call is exactly as before. |
 | Crash after `COMMIT` | Both exist (one transaction, WAL). |
-| Fencing or lock failure | `FencingError` or lease-busy, exit 2, nothing written. |
+| Fencing or lock failure | `FencingError`, `LeaseError` or lease-busy, exit 2, nothing written. |
 | `SQLITE_FULL`, I/O, busy, corruption | Classified as in Phase 2, one `rewind:` line, exit 2. A damaged journal is refused and never repaired (C5). |
 | Two operators resolve the same call | The lock serialises them. The second needs `--supersede` if the first committed. |
 | Resolution of a call whose upstream later completes | The upstream may still complete after a proxy was killed (UD-19). The resolution records the operator's knowledge at that time. A superseding resolution can correct it. REWIND never reconciles it by itself. |
@@ -250,7 +250,7 @@ No change to the proxy session, the contract path, restart classification, the J
 
 ## 11. Error types and exit codes
 
-No new exit code. New error type: `ResolutionRefusedError(JournalError)`, raised by `Journal.resolve_in_doubt` for the refusals of P3-R7 that are about the call or the arguments; the CLI maps it to one `rewind:` line and exit 2. Everything else reuses `MigrationRequiredError`, `UnsupportedSchemaVersionError`, `LeaseBusyError`, `FencingError`, `JournalOperationalError`, `JournalCorruptionError` and `MigrationError` with the table in `docs/operations.md`.
+No new exit code. New error type: `ResolutionRefusedError(JournalError)`, raised by `Journal.resolve_in_doubt` for the refusals of P3-R7 that are about the call or the arguments; the CLI maps it to one `rewind:` line and exit 2. Everything else reuses `MigrationRequiredError`, `UnsupportedSchemaVersionError`, `LeaseBusyError`, `LeaseError`, `FencingError`, `JournalOperationalError`, `JournalCorruptionError` and `MigrationError` with the table in `docs/operations.md`.
 
 ## 12. Risks
 

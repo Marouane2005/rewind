@@ -42,7 +42,8 @@ from rewind.journal.invariants import CHECKED as INVARIANTS_CHECKED
 from rewind.journal.invariants import data_violations
 from rewind.journal.inventory import is_terminal_compensation
 from rewind.journal.migrate import MigrationResult, run_migration
-from rewind.journal.resolutions import validate_resolution
+from rewind.journal.reconciliation import in_doubt_calls, reconciliation_summary
+from rewind.journal.resolutions import require_text, validate_resolution
 from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.timeutil import utc_now
 from rewind.platform.filesystem import FilesystemReport, validate_database_directory
@@ -401,6 +402,8 @@ class Journal:
         """
 
         validate_resolution(decision, evidence, note)
+        require_text("the call id", call_id)
+        require_text("the transaction id", tx_id)
         with self.write() as conn:
             row = conn.execute(
                 "SELECT state FROM tool_calls WHERE call_id = ? AND tx_id = ?",
@@ -433,6 +436,16 @@ class Journal:
             assert resolution_id is not None
             _append_event(conn, call_id, tx_id, "OPERATOR_RESOLVED", evidence, None, created_at=created_at)
         return int(resolution_id)
+
+    def in_doubt_calls(self, *, include_resolved: bool = False) -> list[dict[str, Any]]:
+        """``IN_DOUBT`` calls with their last event, cancel flag and current resolution. Reads only."""
+
+        return in_doubt_calls(self.connection, include_resolved=include_resolved)
+
+    def reconciliation_summary(self) -> dict[str, Any]:
+        """Totals, per-transaction totals and the resolution history. Reads only."""
+
+        return reconciliation_summary(self.connection)
 
     def status(self, *, include_invariants: bool = False) -> dict[str, Any]:
         """Report the journal. ``include_invariants`` adds the read-only data-invariant check (UD-12)."""

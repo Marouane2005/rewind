@@ -22,6 +22,15 @@ def _is_control(char: str) -> bool:
     return ord(char) < 0x20 or ord(char) == 0x7F
 
 
+def require_text(name: str, value: str) -> None:
+    """Refuse a string that cannot be stored as UTF-8 (a command-line argument may carry lone surrogates)."""
+
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ResolutionRefusedError(f"{name} is not valid UTF-8 text") from None
+
+
 def validate_resolution(decision: str, evidence: str | None, note: str) -> None:
     """Raise ``ResolutionRefusedError`` unless the arguments follow the vocabulary. Nothing is written here.
 
@@ -35,6 +44,7 @@ def validate_resolution(decision: str, evidence: str | None, note: str) -> None:
             raise ResolutionRefusedError("ACCEPTED_UNKNOWN records no established outcome and takes no evidence")
     elif evidence not in EVIDENCE_VALUES:
         raise ResolutionRefusedError(f"{decision} requires evidence, one of {', '.join(EVIDENCE_VALUES)}")
+    require_text("the note", note)
     if not note.strip():
         raise ResolutionRefusedError("a note is required and must not be empty")
     if len(note) > NOTE_MAX_LENGTH:

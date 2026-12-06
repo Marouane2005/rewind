@@ -23,7 +23,7 @@ Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON` 
 ## Platforms
 
 - **Linux.** SQLite flushes the WAL with `fsync` or `fdatasync` after each commit. Whether the data is on stable storage depends on the filesystem and device. Mount options that disable barriers or flushes, and virtual disks with unsafe cache modes, void the guarantee. REWIND does not detect them. The tests show the order in which the proxy issues its calls (WAL flush before the request is written upstream, WAL flush before the result is written to the client). They cannot show what the device did.
-- **macOS.** `fsync` does not guarantee stable storage there; `F_FULLFSYNC` does. On Darwin the connection sets `PRAGMA fullfsync=ON` and refuses to open if it does not read back as 1. The cost per commit is measured by a macOS-only test and reported, not asserted or claimed. Until the macOS CI jobs have run, those results are pending.
+- **macOS.** `fsync` does not guarantee stable storage there; `F_FULLFSYNC` does. On Darwin the connection sets `PRAGMA fullfsync=ON` and refuses to open if it does not read back as 1. The cost per commit is measured by a macOS-only test and reported, not asserted or claimed. The macOS CI jobs (arm64 and x86_64, Python 3.12) passed in run 47568194616 on `main` at 540d05b, and the Darwin-only tests were not skipped there. That shows the setting reads back as 1 on those runners. It does not show what the device did, and the measured cost is not recorded in the CI evidence.
 - **tmpfs.** Allowed only with `--allow-tmpfs`. Never durable across a reboot.
 - **Network and overlay filesystems.** Rejected by the filesystem allowlist.
 

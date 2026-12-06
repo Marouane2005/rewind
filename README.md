@@ -7,7 +7,7 @@ REWIND is a transactional recovery and reconciliation proxy for MCP agents. It s
 
 This repository is the MCP proxy (phase 1) with its durable journal (phase 2). It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1 to version 2, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, and states its durability limits plainly. It does not recover, retry, reconcile, or execute compensation.
 
-Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phase 2 is implemented on this branch. Its acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). Results from the macOS CI jobs are pending there.
+Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phase 2 is merged. Its acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). CI [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs, including macOS arm64 and x86_64 (on Python 3.12). Linux-only tests are skipped on macOS and are not counted as passes.
 
 REWIND does not provide exactly-once execution. A proxy cannot do that when the upstream system has no idempotency, lookup, or reconciliation support. If the outcome is not known, the journal state is `IN_DOUBT`.
 
@@ -168,7 +168,7 @@ Unknown tools are denied. A mutating tool whose outcome cannot be verified must 
 - Durability against power loss depends on the storage stack. REWIND sets `synchronous=FULL` (and `fullfsync` on macOS) and cannot tell whether a device honors flushes. The power-loss harness (P2-54) is optional and has not been run.
 - Every open, including `journal verify` and `report schema`, increments the fencing epoch. Read-only inspection is deferred.
 - No downgrade from schema version 2. A Phase 1 build reports a version 2 journal as damaged and does not modify it.
-- The macOS results of the Phase 2 tests are pending; they have only been run on Linux (Python 3.12).
+- The Phase 2 tests passed in CI on Linux (Python 3.11, 3.12, 3.13), macOS arm64 and macOS x86_64 (Python 3.12 only on macOS). 14 Linux-only tests are skipped on macOS by design. The CI evidence does not record the measured `F_FULLFSYNC` cost, and no power-loss test has been run.
 - Semantic JSON transparency is required. Byte-for-byte transparency is not, because frames are decoded and re-serialized.
 - The single-writer fence protects processes that use this library. A program that writes the SQLite file directly bypasses it. Database and lock files are created mode `0600`.
 - An upstream response is not a completed journal record until `RESPONSE_OBSERVED` commits with its evidence. A failed evidence write is reported as `-32603` / `EVIDENCE_NOT_RECORDED` and the row stays non-terminal (`IN_DOUBT` when that follow-up write commits).

@@ -75,7 +75,7 @@ These are requirements from the architecture notes. They are not definitions of 
 
 ## Phase 2 requirements to tests
 
-Source: `docs/PHASE_2_SPEC.md` (requirements P2-R1 to P2-R28) and `docs/PHASE_2_TEST_PLAN.md` (tests P2-01 to P2-84). The columns come from the test plan's traceability table and from the test names and docstrings in the tree. Results per test, and what ran only on Linux or is still pending on other CI jobs, are in [PHASE_2_ACCEPTANCE.md](PHASE_2_ACCEPTANCE.md). The `P2-` ids here are Phase 2 test ids. They are unrelated to the Phase 1 ids P1 to P22 above, and the unresolved Phase 1 ids stay unresolved (UD-18).
+Source: `docs/PHASE_2_SPEC.md` (requirements P2-R1 to P2-R28) and `docs/PHASE_2_TEST_PLAN.md` (tests P2-01 to P2-84). The columns come from the test plan's traceability table and from the test names and docstrings in the tree. Results per test, and what ran only on Linux (skipped on the macOS CI jobs), are in [PHASE_2_ACCEPTANCE.md](PHASE_2_ACCEPTANCE.md). The `P2-` ids here are Phase 2 test ids. They are unrelated to the Phase 1 ids P1 to P22 above, and the unresolved Phase 1 ids stay unresolved (UD-18).
 
 | Requirement | Summary | Tests | Test files |
 | --- | --- | --- | --- |

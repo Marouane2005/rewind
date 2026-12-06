@@ -10,9 +10,9 @@ In plain words: the journal can now be upgraded, survives a crash with every unf
 - **After a crash.** `rewind proxy` marks calls an earlier process left unfinished as `IN_DOUBT` before the upstream starts and prints how many. See `docs/operations.md`.
 - **Durability.** `synchronous=FULL` is mandatory, macOS also sets `fullfsync`, and `rewind report schema` shows the effective settings. Power-loss durability depends on the storage and is not claimed. See `docs/durability.md`.
 - **Damage.** SQLite errors and a damaged or foreign file end in one `rewind:` line with exit 2 instead of a traceback. A `-wal` file with content is never bootstrapped over.
-- **Docs.** New `docs/durability.md`, `docs/migration.md` and `docs/PHASE_2_ACCEPTANCE.md`. The acceptance record says which results are from Linux and which macOS results are still pending.
+- **Docs.** New `docs/durability.md`, `docs/migration.md` and `docs/PHASE_2_ACCEPTANCE.md`. The acceptance record says which results are from the local Linux run and which are from CI, and lists the tests skipped on macOS as skipped.
 - **Version.** Package version is 0.2.0 and the package description no longer says phase 1 only.
-- **Known gaps.** The optional power-loss harness (P2-54) was not run. Read-only inspection is deferred, so `verify` and `report schema` still raise the epoch. The macOS CI results are pending.
+- **Known gaps.** The optional power-loss harness (P2-54) was not run. Read-only inspection is deferred, so `verify` and `report schema` still raise the epoch. CI result: [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs (Linux 3.11, 3.12, 3.13; macOS arm64 and x86_64 on 3.12). 14 Linux-only tests are skipped on macOS. The measured `F_FULLFSYNC` cost is not recorded.
 
 The detail follows.
 

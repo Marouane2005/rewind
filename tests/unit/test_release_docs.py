@@ -45,9 +45,12 @@ def test_acceptance_record_lists_every_test_plan_id() -> None:
     assert sorted(rows) == ids
 
 
-def test_acceptance_never_claims_macos_results() -> None:
+def test_acceptance_records_the_macos_ci_run_and_keeps_skips_as_skips() -> None:
     acceptance = (DOCS / "PHASE_2_ACCEPTANCE.md").read_text(encoding="utf-8")
-    assert "verified by CI: pending" in acceptance
+    assert "verified by CI: pending" not in acceptance
+    assert "47568194616" in acceptance
+    assert "These are skips, not passes" in acceptance
+    assert "skipped by design" in acceptance
     assert "UD-22" in acceptance
     for decision in range(1, 23):
         assert f"UD-{decision}" in acceptance

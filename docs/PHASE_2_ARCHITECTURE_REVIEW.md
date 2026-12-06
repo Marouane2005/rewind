@@ -111,5 +111,5 @@ Differences:
 3. **Two Phase 1 assertions changed** in `tests/integration/test_schema.py` (a new journal is version 2, P2-R5). The rest of the Phase 1 suite passes unmodified. Details are in `docs/PHASE_2_ACCEPTANCE.md` note 1.
 4. **P2-54 was not built or run** (UD-16, optional).
 5. **`rewind report schema` still prints `phase: 1`.** Changing it is an observable change that spec section 7 does not list.
-6. **macOS and Python 3.11/3.13 have not been seen.** All local runs are Linux, Python 3.12. The CI results are pending.
+6. **macOS and Python 3.11/3.13 had not been seen when this review was written.** All local runs were Linux, Python 3.12. Afterwards CI run 47568194616 on `main` at 540d05b passed on all 7 jobs: Linux 3.11, 3.12 and 3.13, and macOS arm64 and x86_64 on 3.12 (14 Linux-only tests are skipped on macOS). See `docs/PHASE_2_ACCEPTANCE.md` note 8.
 7. **The version is 0.2.0** and the package description names the durable journal.

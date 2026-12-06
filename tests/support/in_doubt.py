@@ -103,3 +103,70 @@ def build_resolved_journal(db: Path) -> None:
             call_id=call[0], tx_id=call[1], decision=decision, evidence=evidence, note="n", supersede=supersede
         )
     journal.close()
+
+
+def _lost(journal: Journal, call_id: str, tx_id: str, *, trust: str, cancel: bool = False) -> None:
+    journal.record_tool_intent(
+        call_id=call_id,
+        tx_id=tx_id,
+        jsonrpc_id=f"rpc-{call_id}",
+        tool_name=f"tool-{call_id}",
+        business_key=f"key-{call_id}",
+        business_key_trust=trust,
+        arguments_sha256=SHA,
+    )
+    _forward(journal, call_id, tx_id)
+    if cancel:
+        journal.mark_tool_state(
+            call_id=call_id,
+            tx_id=tx_id,
+            state="CANCEL_REQUESTED",
+            event_type="CANCEL_REQUESTED",
+            only_from="FORWARDED",
+        )
+    journal.mark_tool_state(
+        call_id=call_id,
+        tx_id=tx_id,
+        state="IN_DOUBT",
+        event_type="TRANSPORT_LOST",
+        evidence_kind="TRANSPORT_LOST",
+        only_from="CANCEL_REQUESTED" if cancel else "FORWARDED",
+    )
+
+
+# call_id -> (tx_id, business_key_trust) of the extra calls of the reconciliation journal
+EXTRA = {
+    "c-cancel-late": (TX, "CLIENT_SUPPLIED_KEY"),
+    "c-contract": (TX, "CONTRACT_DERIVED_KEY"),
+    "c-upstream": (TX, "UPSTREAM_ISSUED_ID"),
+}
+
+
+def build_reconciliation_journal(db: Path) -> None:
+    """H8 plus extra origins and a mixed resolution history. The journal is closed on return.
+
+    ``IN_DOUBT`` calls (oldest first): ``c-restart`` (resolved twice, current ``ACCEPTED_UNKNOWN``),
+    ``c-lost`` (unresolved, ``CALL_ID_FALLBACK``), ``c-cancel-late`` (unresolved, cancel requested before the
+    transport was lost), ``c-contract`` (``CONFIRMED_NOT_APPLIED``), ``c-upstream`` (``CONFIRMED_APPLIED``).
+    Totals: 5 calls, 2 unresolved, 3 resolved, 1 superseded resolution, 4 history rows.
+    """
+
+    journal = build_in_doubt_journal(db)
+    for call_id, (tx_id, trust) in EXTRA.items():
+        _lost(journal, call_id, tx_id, trust=trust, cancel=call_id == "c-cancel-late")
+    resolutions = (
+        ("c-restart", RESTART_TX, "CONFIRMED_APPLIED", "EXTERNALLY_RECONCILED", False),
+        ("c-restart", RESTART_TX, "ACCEPTED_UNKNOWN", None, True),
+        ("c-contract", TX, "CONFIRMED_NOT_APPLIED", "RESPONSE_CONFIRMED", False),
+        ("c-upstream", TX, "CONFIRMED_APPLIED", "EXTERNALLY_RECONCILED", False),
+    )
+    for call_id, tx_id, decision, evidence, supersede in resolutions:
+        journal.resolve_in_doubt(
+            call_id=call_id,
+            tx_id=tx_id,
+            decision=decision,
+            evidence=evidence,
+            note=f"checked {call_id}",
+            supersede=supersede,
+        )
+    journal.close()

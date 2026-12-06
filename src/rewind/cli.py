@@ -20,13 +20,14 @@ from rewind.constants import (
 from rewind.contracts.loader import load_contract
 from rewind.contracts.models import Contract
 from rewind.errors import RewindError
+from rewind.journal.resolutions import DECISIONS, EVIDENCE_VALUES
 from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.store import Journal
 from rewind.platform.filesystem import validate_database_directory
 from rewind.proxy.framing import write_frame_unlocked
 from rewind.proxy.session import ProxyConfig, ProxySession, SessionIO
 from rewind.proxy.stdio import ByteReader, ByteWriter, open_reader, open_writer
-from rewind.reporting import render_report
+from rewind.reporting import escape_text, render_in_doubt, render_reconciliation, render_report
 
 _HELP_FLAGS = frozenset({"-h", "--help"})
 
@@ -254,15 +255,21 @@ async def _terminate(process: asyncio.subprocess.Process) -> None:
 
 
 def _journal(argv: list[str]) -> int:
+    if argv[:1] == ["in-doubt"]:
+        return _in_doubt(argv[1:])
+    if argv[:1] == ["resolve"]:
+        return _resolve(argv[1:])
     parser = argparse.ArgumentParser(
         prog="rewind journal",
         description=(
             "Create or adopt (init), verify, or migrate (migrate) a journal. Each takes the single-writer lease; "
             "opening an existing journal increments the fencing epoch. migrate upgrades a schema version 1 "
-            "or 2 journal to the latest version (3) after writing a backup next to it; it never downgrades."
+            "or 2 journal to the latest version (3) after writing a backup next to it; it never downgrades. "
+            "'rewind journal in-doubt' and 'rewind journal resolve' list and record operator decisions about "
+            "IN_DOUBT calls; run 'rewind journal in-doubt --help' or 'rewind journal resolve --help'."
         ),
     )
-    parser.add_argument("action", choices=("init", "verify", "migrate"))
+    parser.add_argument("action", choices=("init", "verify", "migrate", "in-doubt", "resolve"))
     parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
     parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
     options = _parse(parser, argv)
@@ -310,21 +317,127 @@ def _print_migration(journal: Journal) -> None:
 def _report(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="rewind report",
-        description="Print a schema report for an existing journal. Opening it increments the epoch.",
+        description=(
+            "Print a schema report (schema) or the reconciliation of IN_DOUBT calls (reconciliation) for an "
+            "existing journal. Opening it takes the single-writer lease and increments the epoch."
+        ),
     )
-    parser.add_argument("action", choices=("schema",))
+    parser.add_argument("action", choices=("schema", "reconciliation"))
     parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
     parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
     parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
     options = _parse(parser, argv)
     if isinstance(options, int):
         return options
+    if options.action == "reconciliation":
+        return _reconciliation(options)
     journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False, allow_older=True)
     try:
         print(render_report(journal.status(), options.format), end="")
     finally:
         journal.close()
     return 0
+
+
+def _reconciliation(options: argparse.Namespace) -> int:
+    _safe_stdout()
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False)
+    try:
+        assert journal.epoch is not None
+        rendered = render_reconciliation(
+            journal.reconciliation_summary(),
+            options.format,
+            schema_version=journal.schema_version,
+            lease_epoch=journal.epoch,
+        )
+    finally:
+        journal.close()
+    print(rendered, end="")
+    return 0
+
+
+def _in_doubt(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="rewind journal in-doubt",
+        description=(
+            "List calls in state IN_DOUBT: those REWIND cannot show reached or did not reach the upstream. "
+            "By default only unresolved ones. Takes the single-writer lease and increments the epoch. "
+            "REWIND has not verified any outcome."
+        ),
+    )
+    parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
+    parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
+    parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    parser.add_argument("--include-resolved", action="store_true", help="also list calls with an operator resolution")
+    options = _parse(parser, argv)
+    if isinstance(options, int):
+        return options
+    _safe_stdout()
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False)
+    try:
+        rendered = render_in_doubt(
+            journal.in_doubt_calls(include_resolved=options.include_resolved),
+            options.format,
+            include_resolved=options.include_resolved,
+        )
+    finally:
+        journal.close()
+    print(rendered, end="")
+    return 0
+
+
+def _resolve(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="rewind journal resolve",
+        usage=(
+            "rewind journal resolve CALL_ID --db PATH --tx TX_ID --decision DECISION [--evidence EVIDENCE] "
+            "--note TEXT [--supersede] [--allow-tmpfs]"
+        ),
+        description=(
+            "Record what an operator established about one IN_DOUBT call. This writes one resolution row and one "
+            "event; it never contacts an upstream, never retries and never changes the call's own state. "
+            "CONFIRMED_APPLIED and CONFIRMED_NOT_APPLIED need --evidence; ACCEPTED_UNKNOWN takes none and records "
+            "that no outcome was established. A call that already has a resolution needs --supersede."
+        ),
+    )
+    parser.add_argument("call_id", help="the call to resolve")
+    parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
+    parser.add_argument("--tx", required=True, metavar="TX_ID", help="transaction of the call (call ids are per tx)")
+    parser.add_argument("--decision", required=True, choices=DECISIONS)
+    parser.add_argument("--evidence", choices=EVIDENCE_VALUES, default=None)
+    parser.add_argument("--note", required=True, help="why; 1 to 2000 characters, no control characters")
+    parser.add_argument("--supersede", action="store_true", help="record a later resolution for a resolved call")
+    parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
+    options = _parse(parser, argv)
+    if isinstance(options, int):
+        return options
+    _safe_stdout()
+    # UD-26: this write runs quick_check, so damage that schema verification does not read is refused first.
+    journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False, quick_check=True)
+    try:
+        resolution_id = journal.resolve_in_doubt(
+            call_id=options.call_id,
+            tx_id=options.tx,
+            decision=options.decision,
+            evidence=options.evidence,
+            note=options.note,
+            supersede=options.supersede,
+        )
+    finally:
+        journal.close()
+    print(
+        f"resolved call_id={escape_text(options.call_id)} tx_id={escape_text(options.tx)} "
+        f"decision={options.decision} evidence={options.evidence or 'none'} resolution_id={resolution_id}"
+    )
+    return 0
+
+
+def _safe_stdout() -> None:
+    """Never fail on a character the terminal encoding lacks; the reports escape what is unsafe to show."""
+
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="backslashreplace")
 
 
 def _contract(argv: list[str]) -> int:
@@ -361,12 +474,15 @@ def _stderr(message: str) -> None:
 
 def _print_help() -> None:
     text = f"""\
-rewind {__version__} — transactional recovery proxy for MCP (phase 1: stdio proxy and journal)
+rewind {__version__} — transactional recovery proxy for MCP (stdio proxy, durable journal, reconciliation)
 
 usage:
   rewind proxy --db PATH --contract PATH [options] --upstream COMMAND...
   rewind journal init|verify|migrate --db PATH [--allow-tmpfs]
-  rewind report schema --db PATH [--format text|json|markdown] [--allow-tmpfs]
+  rewind journal in-doubt --db PATH [--include-resolved] [--format text|json|markdown] [--allow-tmpfs]
+  rewind journal resolve CALL_ID --db PATH --tx TX_ID --decision DECISION [--evidence EVIDENCE]
+                         --note TEXT [--supersede] [--allow-tmpfs]
+  rewind report schema|reconciliation --db PATH [--format text|json|markdown] [--allow-tmpfs]
   rewind contract validate PATH
   rewind fs check PATH [--allow-tmpfs]
   rewind --version
@@ -382,6 +498,7 @@ Options for proxy, before --upstream:
 
 Run 'rewind COMMAND --help' for details on one command.
 REWIND does not retry ambiguous calls and does not execute compensation.
+'rewind journal resolve' records an operator's evidence about an IN_DOUBT call; REWIND verifies nothing itself.
 'rewind journal migrate' upgrades a version 1 or 2 journal to version 3 (backup first, forward-only);
 'rewind proxy' refuses a version 1 or 2 journal until it is migrated.
 """

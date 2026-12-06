@@ -1,4 +1,7 @@
-"""Real disk-full failures during backup and migration (P2-66, P2-74; Linux only).
+"""Real disk-full failures during backup and migration (P2-66, P2-74, P3-12; Linux only).
+
+Every test runs once for a version 1 source and once for a version 2 source (P3-12); the version 1 source
+also crosses the combined v1 to v3 transaction.
 
 The journal lives on a tmpfs of a measured size inside an unprivileged user and
 mount namespace. Sizes come from a migration of an identical copy on an
@@ -36,7 +39,7 @@ from pathlib import Path
 from tests.support import snapshots
 from tests.support.invariants import assert_valid
 
-source, size, epoch = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+source, size, epoch, version = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 subprocess.check_call(["mount", "--make-rprivate", "/"])
 mount = Path("/tmp") / f"rewind-disk-full-{os.getpid()}"
 mount.mkdir()
@@ -53,18 +56,18 @@ run = subprocess.run(
 facts = {
     "returncode": run.returncode,
     "stderr": run.stderr,
-    "backups": sorted(p.name for p in mount.glob("*.v1-backup-*") if not p.name.endswith(".tmp")),
+    "backups": sorted(p.name for p in mount.glob("*-backup-*") if not p.name.endswith(".tmp")),
     "temporaries": sorted(p.name for p in mount.glob("*.tmp")),
     "byte_unchanged": snapshots.file_sha256(db) == before_sha,
     "preserved_equal": snapshots.preserved_digests(db) == digests,
     "lease_equal": snapshots.lease_row(db) == lease,
-    "leftover_v1_tables": [n for n in snapshots.object_names(db) if n.endswith("_v1")],
+    "leftover_old_tables": [n for n in snapshots.object_names(db) if n.endswith(("_v1", "_v2"))],
 }
-snapshots.verify_version(db, 1)
+snapshots.verify_version(db, version)
 assert_valid(db, expect_epoch=epoch)
 backups = [mount / name for name in facts["backups"]]
 for backup in backups:
-    snapshots.verify_version(backup, 1)
+    snapshots.verify_version(backup, version)
 print("FACTS " + json.dumps(facts))
 """
 
@@ -112,11 +115,18 @@ def _inflate(db: Path) -> None:
         conn.close()
 
 
+@pytest.fixture(params=["v1", "v2"])
+def source(request: pytest.FixtureRequest) -> tuple[V1Fixture, int]:
+    fixture: V1Fixture = request.getfixturevalue(f"{request.param}_journal")
+    return fixture, int(request.param[1])
+
+
 @pytest.fixture
-def sizes(v1_journal: V1Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+def sizes(source: tuple[V1Fixture, int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     """Measure S (journal), B (backup) and W (WAL growth at commit) on an unconstrained copy."""
 
     _require_namespaces()
+    v1_journal = source[0]
     _inflate(v1_journal.path)
     probe_dir = tmp_path / "probe"
     probe_dir.mkdir()
@@ -137,9 +147,9 @@ def sizes(v1_journal: V1Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     return measured
 
 
-def _run_on_tmpfs(source: Path, size: int, epoch: int) -> dict[str, object]:
+def _run_on_tmpfs(source: Path, size: int, epoch: int, version: int) -> dict[str, object]:
     completed = subprocess.run(
-        ["unshare", "-Urm", sys.executable, "-c", _CHILD, str(source), str(size), str(epoch)],
+        ["unshare", "-Urm", sys.executable, "-c", _CHILD, str(source), str(size), str(epoch), str(version)],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -152,22 +162,26 @@ def _run_on_tmpfs(source: Path, size: int, epoch: int) -> dict[str, object]:
     return facts
 
 
-def test_p2_66_disk_full_inside_the_migration_transaction(v1_journal: V1Fixture, sizes: dict[str, int]) -> None:
+def test_p2_66_p3_12_disk_full_inside_the_migration_transaction(
+    source: tuple[V1Fixture, int], sizes: dict[str, int]
+) -> None:
+    v1_journal, version = source
     assert sizes["W"] // 2 >= 8 * PAGE, f"the migration writes too little WAL to halve: {sizes}"
     limit = (sizes["S"] + sizes["B"] + SHM + sizes["W"] // 2) // PAGE * PAGE
-    facts = _run_on_tmpfs(v1_journal.path, limit, v1_journal.epoch)
+    facts = _run_on_tmpfs(v1_journal.path, limit, v1_journal.epoch, version)
     stderr = str(facts["stderr"])
     assert facts["returncode"] == 2, facts
     assert len([line for line in stderr.splitlines() if line.strip()]) == 1, stderr
     assert "MigrationError" in stderr and "category=operational" in stderr and "SQLITE_FULL" in stderr
     assert "Traceback" not in stderr and "corruption" not in stderr
     assert len(facts["backups"]) == 1 and facts["temporaries"] == []  # type: ignore[arg-type]
-    assert facts["preserved_equal"] and facts["lease_equal"] and facts["leftover_v1_tables"] == []
+    assert facts["preserved_equal"] and facts["lease_equal"] and facts["leftover_old_tables"] == []
 
 
-def test_p2_74_disk_full_during_the_backup(v1_journal: V1Fixture, sizes: dict[str, int]) -> None:
+def test_p2_74_p3_12_disk_full_during_the_backup(source: tuple[V1Fixture, int], sizes: dict[str, int]) -> None:
+    v1_journal, version = source
     limit = (sizes["S"] + SHM + sizes["B"] // 2) // PAGE * PAGE
-    facts = _run_on_tmpfs(v1_journal.path, limit, v1_journal.epoch)
+    facts = _run_on_tmpfs(v1_journal.path, limit, v1_journal.epoch, version)
     stderr = str(facts["stderr"])
     assert facts["returncode"] == 2, facts
     assert len([line for line in stderr.splitlines() if line.strip()]) == 1, stderr

@@ -13,13 +13,15 @@ from tests.support.launcher import Fault, run_launched
 from tests.support.migration_checks import Snapshot
 from tests.support.v1_fixture import V1Fixture
 
-from rewind.journal.migrate import version_1_to_2_steps
+from rewind.journal.migrate import migration_steps
 
-STEP_COUNT = len(version_1_to_2_steps("x")) + 1  # the DDL and copy steps, then the lease update
+# One transaction takes version 1 to the latest version (Phase 3 UD-25): the v1 to v2 statements, the
+# v2 to v3 statements, then the lease update.
+STEP_COUNT = len(migration_steps(1, "x")) + 1
 STEP_INDEXES = list(range(STEP_COUNT))
 TXN_POINTS: list[tuple[str, int | None]] = [
     *((f"statement-{k}", k) for k in STEP_INDEXES),
-    ("before-v2-verification", None),
+    ("before-final-verification", None),
     ("before-commit", None),
 ]
 CLOCK = Fault("rewind.journal.backup:backup_timestamp", "constant", params={"value": "20260101T000000Z"})
@@ -29,7 +31,7 @@ IOERR = {"class": "sqlite3.OperationalError", "sqlite_errorcode": 778, "sqlite_e
 def _at(label: str, index: int | None, action: str, params: dict[str, Any], when: str = "before") -> Fault:
     if index is not None:
         return Fault("rewind.journal.migrate:_execute_step", action, when, 1, index, params)
-    target = "_verify_version_2" if label == "before-v2-verification" else "_commit"
+    target = "_verify_latest" if label == "before-final-verification" else "_commit"
     return Fault(f"rewind.journal.migrate:{target}", action, when, None, None, params)
 
 
@@ -58,9 +60,10 @@ def test_p2_64_operational_failure_rolls_back_and_keeps_the_backup(
     "params",
     [
         {"class": "sqlite3.OperationalError", "sqlite_errorcode": 1, "sqlite_errorname": "SQLITE_ERROR"},
+        {"class": "sqlite3.IntegrityError", "sqlite_errorcode": 19, "sqlite_errorname": "SQLITE_CONSTRAINT_CHECK"},
         {"class": "RuntimeError", "message": "unexpected"},
     ],
-    ids=["sqlite-error", "non-sqlite"],
+    ids=["sqlite-error", "constraint-error", "non-sqlite"],
 )
 @pytest.mark.parametrize(("label", "index"), TXN_POINTS)
 def test_p2_72_other_failures_are_category_migration(
@@ -90,11 +93,12 @@ _TAMPERS = {
 
 
 @pytest.mark.parametrize("kind", list(_TAMPERS))
-def test_p2_72_c_a_version_2_statement_that_does_not_match_the_reference_is_rejected(
+def test_p2_72_c_a_final_statement_that_does_not_match_the_reference_is_rejected(
     v1_journal: V1Fixture, kind: str
 ) -> None:
-    steps = version_1_to_2_steps("x")
-    index = next(i for i, step in enumerate(steps) if step.sql.lstrip().upper().startswith("CREATE " + kind.upper()))
+    steps = migration_steps(1, "x")
+    # The last matching statement is the version 3 text: an earlier one is replaced again before the check.
+    index = max(i for i, step in enumerate(steps) if step.sql.lstrip().upper().startswith("CREATE " + kind.upper()))
     old, new = _TAMPERS[kind]
     before = Snapshot(v1_journal)
     fault = Fault(
@@ -159,9 +163,9 @@ def test_p2_65_a_killed_migration_leaves_a_version_1_journal_that_can_be_migrate
 
     again = run_launched(["journal", "migrate", "--db", db], [CLOCK])  # (3)
     assert again.returncode == 0, again.stderr
-    assert "schema_version: 2" in again.stdout
+    assert "schema_version: 3" in again.stdout
     assert f"lease_epoch: {epoch + 2}" in again.stdout
-    snapshots.verify_version(db, 2)
+    snapshots.verify_version(db, 3)
     assert snapshots.preserved_digests(db) == before.digests
     assert_valid(db, expect_epoch=epoch + 2)
     leftovers = list(db.parent.glob("*.tmp"))

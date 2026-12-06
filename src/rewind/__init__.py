@@ -1,11 +1,11 @@
-"""REWIND phase 1 foundation.
+"""REWIND: an MCP stdio proxy with a durable journal and operator-recorded reconciliation.
 
-This package is a correctness foundation for a future recovery proxy.
-It does not perform recovery, retry, or reconciliation.
+It never retries or re-sends a call, makes no exactly-once claim, and does not decide what happened to an
+uncertain call: an operator records evidence, and an unresolved outcome stays ``IN_DOUBT``.
 """
 
 from rewind.constants import MCP_PROTOCOL_VERSION
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = ["MCP_PROTOCOL_VERSION", "__version__"]

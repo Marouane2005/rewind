@@ -13,8 +13,9 @@ from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.sqlsplit import split_sql_statements
 
 # One frozen reference DDL per supported schema version. Version 1 is
-# byte-identical to the Phase 1 schema.sql; version 2 is schema.sql.
-SCHEMA_FILES = {1: "schema_v1.sql", 2: "schema.sql"}
+# byte-identical to the Phase 1 schema.sql, version 2 to the Phase 2 schema.sql;
+# version 3 is the current schema.sql.
+SCHEMA_FILES = {1: "schema_v1.sql", 2: "schema_v2.sql", 3: "schema.sql"}
 LATEST_SCHEMA_VERSION = max(SCHEMA_FILES)
 
 

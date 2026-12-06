@@ -18,7 +18,7 @@ The journal protects recorded intent and evidence across a process crash on ever
 | Platform | What REWIND does | What is and is not known |
 | --- | --- | --- |
 | Linux | `journal_mode=WAL`, `synchronous=FULL`, so SQLite flushes the WAL (`fsync` or `fdatasync`) after every commit. | A test on Linux observes the call order (WAL flush before the upstream write, and before the result is written to the client). It cannot observe the disk. Disabled barriers or flushes and unsafe virtual-disk cache modes void the guarantee and are not detected. Overlay and network filesystems are excluded by the allowlist. |
-| macOS | Also sets `PRAGMA fullfsync=ON` (`F_FULLFSYNC`) and refuses to open if it does not read back as 1. The migration backup is flushed with `F_FULLFSYNC` too. | `fsync` alone does not reach stable storage on macOS. The code is written and its tests are guarded by platform checks. It has not been run on a macOS host in this tree. The result of the macOS CI jobs is pending. The throughput cost of `F_FULLFSYNC` is measured by a macOS-only test and reported, not claimed. `dtruss` is blocked by SIP, so the system call itself is not observed. |
+| macOS | Also sets `PRAGMA fullfsync=ON` (`F_FULLFSYNC`) and refuses to open if it does not read back as 1. The migration backup is flushed with `F_FULLFSYNC` too. | `fsync` alone does not reach stable storage on macOS. The code is written and its tests are guarded by platform checks. It was not run on a macOS host locally. The macOS arm64 and x86_64 CI jobs (Python 3.12) passed in run 47568194616 on `main` at 540d05b, and the Darwin-only tests ran there (14 Linux-only tests are skipped on macOS). The throughput cost of `F_FULLFSYNC` is measured by a macOS-only test and reported, not claimed. `dtruss` is blocked by SIP, so the system call itself is not observed. |
 | tmpfs (either OS) | Allowed with `--allow-tmpfs`. | Not durable across a reboot. |
 
 SQLite is the library each platform's Python links. The version is printed in the `durability` section of the report and in the CI log.
@@ -39,7 +39,7 @@ The symbol is not the same string on both architectures. `bsd/sys/cdefs.h` at th
 
 Names are taken from the fixed buffers only when a NUL is present, and they are decoded as strict UTF-8. The descriptor is closed on success and on failure. `f_flags` is part of the structure and is not an input to the filesystem allowlist.
 
-The layout was not compared with an Apple SDK on the Linux host that produced the initial test run. A later macOS CI job, if it passes, verifies the architecture of that runner only.
+The layout was not compared with an Apple SDK on the Linux host that produced the initial test run. The macOS arm64 and x86_64 CI jobs passed in run 47568194616 (live `fstatfs` was not skipped on them). Each verifies the architecture of its own runner only.
 
 ## Reporting
 

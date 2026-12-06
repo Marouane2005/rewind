@@ -1,4 +1,4 @@
-"""Mandatory pre-migration backup (spec P2-R14).
+"""Mandatory pre-migration backup (Phase 2 spec P2-R14, Phase 3 spec P3-R4).
 
 The copy is written to a new private temporary file with the SQLite online
 backup API, flushed, verified through a read-only connection, and only then
@@ -42,24 +42,26 @@ def backup_timestamp() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-def backup_target(db_path: Path, *, epoch: int) -> Path:
-    return db_path.with_name(f"{db_path.name}.v1-backup-{backup_timestamp()}-e{epoch}")
+def backup_target(db_path: Path, *, epoch: int, version: int) -> Path:
+    """The backup name carries the schema version of the journal as found (``.v1-backup-``, ``.v2-backup-``)."""
+
+    return db_path.with_name(f"{db_path.name}.v{version}-backup-{backup_timestamp()}-e{epoch}")
 
 
 def leftover_temporaries(db_path: Path) -> list[Path]:
     """Temporary backup files left by an interrupted run. They are reported, never deleted."""
 
-    return sorted(db_path.parent.glob(f"{db_path.name}.v1-backup-*.tmp"))
+    return sorted(db_path.parent.glob(f"{db_path.name}.v*-backup-*.tmp"))
 
 
-def create_backup(source: sqlite3.Connection, db_path: Path, *, epoch: int) -> Path:
+def create_backup(source: sqlite3.Connection, db_path: Path, *, epoch: int, version: int) -> Path:
     """Write, verify and publish the backup. Return its path.
 
     On any failure the files this call created are removed and the failure is
     raised as the migration error type that spec P2-R25 assigns to it.
     """
 
-    target = backup_target(db_path, epoch=epoch)
+    target = backup_target(db_path, epoch=epoch, version=version)
     temporary = target.with_name(f"{target.name}.{secrets.token_hex(4)}.tmp")
     created: list[Path] = []
     try:
@@ -68,7 +70,7 @@ def create_backup(source: sqlite3.Connection, db_path: Path, *, epoch: int) -> P
         created.append(temporary)
         _copy_database(source, temporary)
         _flush_file(temporary)
-        _verify_backup(source, temporary)
+        _verify_backup(source, temporary, version)
         _publish(temporary, target)
         created.append(target)
         _finish_publish(temporary, target)
@@ -125,13 +127,13 @@ def _table_digest(conn: sqlite3.Connection, table: str) -> str:
     return digest.hexdigest()
 
 
-def _verify_backup(source: sqlite3.Connection, path: Path) -> None:
-    """The copy must verify exactly as version 1 and hold the source's rows."""
+def _verify_backup(source: sqlite3.Connection, path: Path, version: int) -> None:
+    """The copy must verify exactly as the source version and hold the source's rows."""
 
     copy = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True, isolation_level=None)
-    reference = build_reference_connection(1)
+    reference = build_reference_connection(version)
     try:
-        verify_connection(copy, reference, 1)
+        verify_connection(copy, reference, version)
         for table in COMPARED_TABLES:
             if _table_digest(copy, table) != _table_digest(source, table):
                 raise MigrationError(

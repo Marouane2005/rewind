@@ -49,6 +49,14 @@ class UnsupportedSchemaVersionError(JournalError):
     """The journal declares a schema version newer than this build supports."""
 
 
+class ResolutionRefusedError(JournalError):
+    """An operator resolution was refused before anything was written.
+
+    The call does not exist, is not ``IN_DOUBT``, already has a resolution and
+    ``supersede`` was not given, or the decision, evidence or note is invalid.
+    """
+
+
 class MigrationRequiredError(JournalError):
     """The journal is at an older supported version and must be migrated first."""
 

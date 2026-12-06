@@ -109,7 +109,7 @@ def _i5(conn: sqlite3.Connection) -> None:
 
 
 def _i6(conn: sqlite3.Connection) -> None:
-    # Rewrite committed history, then put the trigger back from the version 2 DDL so I10 still holds.
+    # Rewrite committed history, then put the trigger back from the current DDL so I10 still holds.
     trigger = next(s for s in schema_statements() if "TRIGGER prevent_journal_events_update" in s)
     conn.execute("DROP TRIGGER prevent_journal_events_update")
     conn.execute("UPDATE journal_events SET payload_sha256 = ? WHERE call_id = 'c1' AND seq = 1", ("c" * 64,))
@@ -148,7 +148,7 @@ CASES: list[tuple[str, Plant, set[tuple[str, tuple[str, ...]]], dict[str, object
     ("I7", _i7, {("I7", ("stale", "t0"))}, {"classified_tx_ids": frozenset({"t1"})}),
     # A second restart event is also an invalid path (IN_DOUBT has no outgoing edge), so I4 reports it too.
     ("I8", _i8, {("I4", ("c5", "t1")), ("I8", ("c5", "t1"))}, {}),
-    ("I10", _i10, {("I10", ("2",))}, {}),
+    ("I10", _i10, {("I10", ("3",))}, {}),
 ]
 
 

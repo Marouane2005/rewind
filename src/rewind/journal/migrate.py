@@ -1,16 +1,21 @@
-"""Forward-only migration of a journal from schema version 1 to version 2 (spec S2).
+"""Forward-only migration of a journal to the latest schema version (Phase 2 spec S2, Phase 3 spec P3-R4).
 
 Sequence, all under the single-writer ``flock``: read the declared version,
-verify the journal as version 1, write and publish the backup, then run one
+verify the journal as that version, write and publish the backup, then run one
 ``BEGIN IMMEDIATE`` transaction that changes the schema, verifies the result
-against the version 2 reference, installs the new lease epoch and commits.
+against the latest reference, installs the new lease epoch and commits.
 Any failure rolls the whole transaction back; nothing is ever repaired.
+
+The steps are a table keyed by source version. A version 1 journal runs the
+version 1 to 2 statements and then the version 2 to 3 statements in the same
+transaction, so one command always reaches the latest version and no
+intermediate version is ever visible to another connection (UD-25).
 
 The two tables that change (``schema_meta`` and ``journal_events``) are not
 foreign key parents, so they are rebuilt by renaming the old table away and
-creating the new one from the exact version 2 text. Renaming a new table into
+creating the new one from the exact reference text. Renaming a new table into
 place instead would leave a quoted name in ``sqlite_master`` and break the
-fingerprint comparison (spec 5.3).
+fingerprint comparison (Phase 2 spec 5.3).
 """
 
 from __future__ import annotations
@@ -60,9 +65,9 @@ class Step:
     params: tuple[Any, ...] = ()
 
 
-def _version_2_ddl() -> dict[tuple[str, str], str]:
+def _ddl(version: int) -> dict[tuple[str, str], str]:
     ddl: dict[tuple[str, str], str] = {}
-    for statement in schema_statements(2):
+    for statement in schema_statements(version):
         match = _CREATE.match(statement)
         if match is not None:
             ddl[(match.group(1).upper(), match.group(2))] = statement
@@ -72,32 +77,61 @@ def _version_2_ddl() -> dict[tuple[str, str], str]:
 def version_1_to_2_steps(applied_at: str) -> list[Step]:
     """The statements that turn a verified version 1 journal into version 2."""
 
-    ddl = _version_2_ddl()
+    return _rebuild_steps(1, 2, applied_at)
+
+
+def version_2_to_3_steps(applied_at: str) -> list[Step]:
+    """The statements that turn a verified version 2 journal into version 3 (the same two tables)."""
+
+    return _rebuild_steps(2, 3, applied_at)
+
+
+def _rebuild_steps(source: int, target: int, applied_at: str) -> list[Step]:
+    """Rename ``journal_events`` and ``schema_meta`` away and recreate them from the ``target`` text."""
+
+    ddl = _ddl(target)
+    old = f"_v{source}"
     return [
-        Step("ALTER TABLE journal_events RENAME TO journal_events_v1"),
+        Step(f"ALTER TABLE journal_events RENAME TO journal_events{old}"),
         Step("DROP TRIGGER prevent_journal_events_update"),
         Step("DROP TRIGGER prevent_journal_events_delete"),
         Step("DROP INDEX idx_journal_events_call"),
         Step(ddl[("TABLE", "journal_events")]),
-        Step(f"INSERT INTO journal_events ({_EVENT_COLUMNS}) SELECT {_EVENT_COLUMNS} FROM journal_events_v1"),
-        Step("DROP TABLE journal_events_v1"),
+        Step(f"INSERT INTO journal_events ({_EVENT_COLUMNS}) SELECT {_EVENT_COLUMNS} FROM journal_events{old}"),
+        Step(f"DROP TABLE journal_events{old}"),
         Step(ddl[("INDEX", "idx_journal_events_call")]),
         Step(ddl[("TRIGGER", "prevent_journal_events_update")]),
         Step(ddl[("TRIGGER", "prevent_journal_events_delete")]),
-        Step("ALTER TABLE schema_meta RENAME TO schema_meta_v1"),
+        Step(f"ALTER TABLE schema_meta RENAME TO schema_meta{old}"),
         Step(ddl[("TABLE", "schema_meta")]),
         Step(
-            "INSERT INTO schema_meta (id, schema_version, applied_at) SELECT id, 2, ? FROM schema_meta_v1",
+            f"INSERT INTO schema_meta (id, schema_version, applied_at) SELECT id, {target}, ? FROM schema_meta{old}",
             (applied_at,),
         ),
-        Step("DROP TABLE schema_meta_v1"),
+        Step(f"DROP TABLE schema_meta{old}"),
     ]
+
+
+# Source version -> the statements from that version to the next one. A journal runs every entry from its own
+# version up to the latest, in one transaction.
+_STEP_TABLE = {1: version_1_to_2_steps, 2: version_2_to_3_steps}
+
+
+def migration_steps(from_version: int, applied_at: str) -> list[Step]:
+    """Every statement that takes a verified ``from_version`` journal to the latest version."""
+
+    if from_version not in _STEP_TABLE or from_version >= LATEST_SCHEMA_VERSION:
+        raise MigrationError(f"MigrationError: category=migration: no migration path from version {from_version}")
+    steps: list[Step] = []
+    for version in range(from_version, LATEST_SCHEMA_VERSION):
+        steps.extend(_STEP_TABLE[version](applied_at))
+    return steps
 
 
 def run_migration(journal: Journal, from_version: int) -> MigrationResult:
     """Back up and migrate. Returns the outcome; ``journal`` is left holding the lease."""
 
-    if from_version != 1 or LATEST_SCHEMA_VERSION != 2:
+    if from_version not in _STEP_TABLE or from_version >= LATEST_SCHEMA_VERSION:
         raise MigrationError(f"MigrationError: category=migration: no migration path from version {from_version}")
     assert journal.db_path is not None
     conn = journal.connection
@@ -105,13 +139,13 @@ def run_migration(journal: Journal, from_version: int) -> MigrationResult:
         f"leftover temporary backup file from an interrupted run was not deleted: {path}"
         for path in leftover_temporaries(journal.db_path)
     )
-    epoch_before = _precheck(conn)
-    backup = create_backup(conn, journal.db_path, epoch=epoch_before)
+    epoch_before = _precheck(conn, from_version)
+    backup = create_backup(conn, journal.db_path, epoch=epoch_before, version=from_version)
     applied_at = utc_now()
-    token = _migrate_transaction(journal, conn, epoch_before, applied_at)
+    token = _migrate_transaction(journal, conn, from_version, epoch_before, applied_at)
     return MigrationResult(
-        from_version=1,
-        to_version=2,
+        from_version=from_version,
+        to_version=LATEST_SCHEMA_VERSION,
         epoch_before=epoch_before,
         epoch_after=epoch_before + 1,
         backup_path=backup,
@@ -121,12 +155,12 @@ def run_migration(journal: Journal, from_version: int) -> MigrationResult:
     )
 
 
-def _precheck(conn: sqlite3.Connection) -> int:
-    """Verify as version 1 before anything is written, so a damaged journal gets no backup."""
+def _precheck(conn: sqlite3.Connection, version: int) -> int:
+    """Verify as the source version before anything is written, so a damaged journal gets no backup."""
 
-    reference = build_reference_connection(1)
+    reference = build_reference_connection(version)
     try:
-        verify_connection(conn, reference, 1)
+        verify_connection(conn, reference, version)
         row = conn.execute("SELECT epoch FROM proxy_leases WHERE id = 1").fetchone()
     except sqlite3.Error as exc:
         raise classify_sqlite_error(exc) from exc
@@ -135,15 +169,17 @@ def _precheck(conn: sqlite3.Connection) -> int:
     return int(row[0])
 
 
-def _migrate_transaction(journal: Journal, conn: sqlite3.Connection, epoch_before: int, applied_at: str) -> str:
+def _migrate_transaction(
+    journal: Journal, conn: sqlite3.Connection, from_version: int, epoch_before: int, applied_at: str
+) -> str:
     token = secrets.token_hex(32)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        _verify_version_1(conn, epoch_before)
-        steps = version_1_to_2_steps(applied_at)
+        _verify_source(conn, from_version, epoch_before)
+        steps = migration_steps(from_version, applied_at)
         for index, step in enumerate(steps):
             _execute_step(conn, index, step.sql, step.params)
-        _verify_version_2(conn)
+        _verify_latest(conn)
         _execute_step(
             conn, len(steps), _LEASE_UPDATE, (token, journal.lock_dev, journal.lock_ino, os.getpid(), applied_at)
         )
@@ -169,10 +205,10 @@ _LEASE_UPDATE = """
 """
 
 
-def _verify_version_1(conn: sqlite3.Connection, epoch_before: int) -> None:
-    reference = build_reference_connection(1)
+def _verify_source(conn: sqlite3.Connection, version: int, epoch_before: int) -> None:
+    reference = build_reference_connection(version)
     try:
-        verify_connection(conn, reference, 1)
+        verify_connection(conn, reference, version)
     finally:
         reference.close()
     row = conn.execute("SELECT epoch FROM proxy_leases WHERE id = 1").fetchone()
@@ -186,15 +222,15 @@ def _execute_step(conn: sqlite3.Connection, index: int, sql: str, params: tuple[
     conn.execute(sql, params)
 
 
-def _verify_version_2(conn: sqlite3.Connection) -> None:
-    """The migrated database must verify exactly like a freshly bootstrapped version 2 database."""
+def _verify_latest(conn: sqlite3.Connection) -> None:
+    """The migrated database must verify exactly like a freshly bootstrapped latest-version database."""
 
-    reference = build_reference_connection(2)
+    reference = build_reference_connection(LATEST_SCHEMA_VERSION)
     try:
-        verify_connection(conn, reference, 2)
+        verify_connection(conn, reference, LATEST_SCHEMA_VERSION)
     except JournalCorruptionError as exc:
         raise MigrationError(
-            f"MigrationError: category=migration: version 2 verification failed: {exc}",
+            f"MigrationError: category=migration: version {LATEST_SCHEMA_VERSION} verification failed: {exc}",
             category="migration",
         ) from exc
     finally:

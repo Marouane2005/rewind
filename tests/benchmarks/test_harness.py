@@ -200,5 +200,10 @@ def test_p4_14_the_benchmark_adds_nothing_under_src_and_edits_no_existing_test()
     changed = [x for x in diff.splitlines() if x[:1] in "+-" and not x.startswith(("+++", "---"))]
     assert all("__version__" in line for line in changed), changed  # step 3 may change only this one string
     status = _git("diff", "--name-status", BASELINE_COMMIT, "--", "tests") or ""
-    assert all(line.startswith("A\t") and "tests/benchmarks/" in line for line in status.splitlines()), status
+    # The release bump to 0.4.0 changes the two version assertions of the existing release guard (spec 13.2); no other
+    # existing test is edited.
+    allowed = "M\ttests/unit/test_release_docs.py"
+    assert all(
+        (line.startswith("A\t") and "tests/benchmarks/" in line) or line == allowed for line in status.splitlines()
+    ), status
     assert sys.version_info >= (3, 11)

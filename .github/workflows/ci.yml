@@ -27,8 +27,8 @@ jobs:
           python -m pip install -e ".[dev]"
       - name: Ruff
         run: |
-          python -m ruff check src tests examples
-          python -m ruff format --check src tests examples
+          python -m ruff check src tests examples benchmarks
+          python -m ruff format --check src tests examples benchmarks
       - name: Mypy
         run: python -m mypy
 

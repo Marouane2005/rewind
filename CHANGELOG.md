@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Phase 3: reconciliation (version 0.3.0)
+
+In plain words: an operator can now list the calls that are `IN_DOUBT`, record what they established about each one, and see the counts and the full history. REWIND still makes no exactly-once claim, never re-sends or retries a call, never verifies an outcome itself, and a resolved call is still `IN_DOUBT`.
+
+- **Reconciliation commands.** `rewind journal in-doubt` lists `IN_DOUBT` calls (`--include-resolved`, text, json or markdown). `rewind journal resolve CALL_ID --tx TX_ID --decision ... --note ...` records `CONFIRMED_APPLIED`, `CONFIRMED_NOT_APPLIED` (both need `--evidence EXTERNALLY_RECONCILED` or `RESPONSE_CONFIRMED`) or `ACCEPTED_UNKNOWN` (no evidence). `rewind report reconciliation` prints totals by decision, a per-transaction table and the history. Every output says `verified_by_rewind: false`. See `docs/operations.md`.
+- **Schema version 3.** New journals are version 3. It adds the `OPERATOR_RESOLVED` event type and moves the `schema_meta` check to 3; the object inventory is unchanged (21 objects). `rewind journal migrate` upgrades version 1 or 2 in one transaction after one verified backup of the source version (`.v1-backup-` or `.v2-backup-`). `rewind proxy`, `journal init` and the three new commands refuse an older journal and name that command. A Phase 2 build refuses a version 3 journal. There is no downgrade. See `docs/migration.md` and `docs/schema.md`.
+- **Append-only.** A resolution is one `operator_resolutions` row plus one `OPERATOR_RESOLVED` event, written in one fenced `BEGIN IMMEDIATE` transaction. A wrong decision is superseded with `--supersede` (a new row and event); nothing is edited or deleted. `resolve` runs `PRAGMA quick_check` before it writes.
+- **Verify.** `rewind journal verify` reports I13 to I16 (resolution only on an `IN_DOUBT` call, decision vocabulary, evidence rule, row and event pair) and accepts `OPERATOR_RESOLVED` in I3 and I4. It stays report-only.
+- **Output safety.** Notes, tool names and keys are escaped in every output, including control, zero-width and bidirectional characters.
+- **UD-15 kept.** A response after `notifications/cancelled` is still withheld and the call is `IN_DOUBT`. It is now visible: `journal in-doubt` shows `cancel_requested`, and the docs say the operator must establish the outcome elsewhere.
+- **Docs.** `docs/PHASE_3_SPEC.md`, `docs/PHASE_3_TEST_PLAN.md`, `docs/PHASE_3_ACCEPTANCE.md`, a reconciliation section in `docs/operations.md` with an example, and Phase 3 rows in `docs/traceability.md`.
+- **Version.** Package version is 0.3.0.
+- **Observable changes to Phase 2 behaviour** (spec section 10): new journals are version 3; `migrate` ends at version 3; `proxy` and `journal init` refuse version 2 until migrated; `verify` prints I13 to I16. Phase 2 tests that asserted version 2 were updated, and the difference is recorded in the acceptance record (P3-71).
+- **Known gaps.** Every open, including the three new commands, still raises the fencing epoch (read-only inspection is deferred, UD-13). `transactions.state = 'CLOSED'` is still never written (UD-14). No automatic probe, replay or compensation exists. The local run was Linux only: macOS and the other Python versions are verified by CI on the pull request (see the PR's CI run). The optional power-loss harness was not run. Decisions UD-2, UD-13 to UD-15 and UD-23 to UD-29 are adopted under the recommended option by owner instruction 2026-12-06; the owner has not reviewed each one.
+
+The detail follows.
+
+### Schema version 3
+
+- A new journal is created at schema version 3. Version 3 differs from version 2 in two places only: the `schema_meta.schema_version` check is 3, and the `journal_events.event_type` check also accepts `OPERATOR_RESOLVED`. No new table, index or trigger.
+- `migrate` is a table of steps (1 to 2, 2 to 3) and runs every step from the source version in one transaction, with one backup named after the source version. On a version 3 journal it only adopts (epoch + 1) and prints that nothing needs migrating.
+- A journal that declares a version above 3 is refused without being modified.
+
+### Reconciliation
+
+- `resolve` refuses, with exit 2 and one `rewind:` line, a missing call, a call under another `--tx`, a call that is not `IN_DOUBT`, a wrong evidence rule, a bad note (1 to 2000 characters, no control characters) and a second decision without `--supersede`.
+- Restart classification ignores resolved calls and does not reclassify them. Nothing is sent to an upstream by any of the new commands.
+
 ### Phase 2: durable journal (version 0.2.0)
 
 In plain words: the journal can now be upgraded, survives a crash with every unfinished call marked `IN_DOUBT`, says what it can and cannot promise about durability, and fails cleanly on damage. REWIND still makes no exactly-once claim, never re-sends or retries, and resolves nothing.

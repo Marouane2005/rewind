@@ -1,6 +1,6 @@
 # Traceability
 
-The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2 requirements and their tests are in the last section of this page.
+The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2 and Phase 3 requirements and their tests are in the last two sections of this page.
 
 Only P10, P22, and D7–D13 have acceptance bullets there. P1–P9, P11–P21, and D1–D6 are UNRESOLVED / SPECIFICATION DETAIL MISSING. This matrix does not invent definitions for them.
 
@@ -118,3 +118,40 @@ Source: `docs/PHASE_2_SPEC.md` (requirements P2-R1 to P2-R28) and `docs/PHASE_2_
 | Upstream survival after a proxy kill, documented only (UD-19) | P2-42 |
 | Power-loss durability | P2-54, optional, not run (UD-16) |
 | Phase 1 regression | P2-07 and `tests/integration/test_phase1_baseline.py` |
+
+## Phase 3 requirements to tests
+
+Source: `docs/PHASE_3_SPEC.md` (requirements P3-R1 to P3-R19) and `docs/PHASE_3_TEST_PLAN.md` (tests P3-01 to P3-71). The per-test results and the files that hold each test are in `docs/PHASE_3_ACCEPTANCE.md`. P3-70 is `unit/test_release_docs.py`. P3-71 is a run of the Phase 2 test files against this tree, recorded in the acceptance record, not a test file.
+
+| Requirement | What it says | Tests (plan appendix A) | Test files |
+| --- | --- | --- | --- |
+| P3-R1 | Operator-recorded evidence only | P3-31, P3-49 | `integration/test_reconcile_cli.py`<br>`integration/test_resolve_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R2 | Schema v3 differs from v2 in exactly two places | P3-01, P3-02, P3-09, P3-15 | `integration/test_migration_v3.py`<br>`integration/test_schema_v3.py`<br>`integration/test_verify_invariants_v3.py` |
+| P3-R3 | Version gate | P3-03, P3-04, P3-05, P3-06, P3-71 | `integration/test_reconcile_cli.py`<br>`integration/test_schema_v3.py` |
+| P3-R4 | Migration to v3 reuses the Phase 2 machinery | P3-07 to P3-15 | `integration/test_migration_disk_full.py`<br>`integration/test_migration_v3.py`<br>`integration/test_verify_invariants_v3.py` |
+| P3-R5 | Closed vocabulary | P3-20, P3-21, P3-22 | `integration/test_resolve.py`<br>`integration/test_resolve_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R6 | The resolve write path | P3-20, P3-27, P3-28, P3-29 | `integration/test_resolve.py`<br>`integration/test_resolve_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R7 | Refusals | P3-22, P3-23, P3-24, P3-30 | `integration/test_resolve.py`<br>`integration/test_resolve_cli.py` |
+| P3-R8 | Append-only, supersession | P3-20, P3-25, P3-26 | `integration/test_resolve.py`<br>`integration/test_resolve_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R9 | rewind journal in-doubt --db PATH [--allow-tmpfs] [--format text|json|markdown] [--include-resolved] | P3-40, P3-41, P3-42, P3-43 | `integration/test_reconcile_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R10 | rewind journal resolve | P3-20 to P3-25 (the command is the unit under test) | `integration/test_resolve.py`<br>`integration/test_resolve_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R11 | rewind report reconciliation --db PATH [--allow-tmpfs] [--format text|json|markdown] | P3-44, P3-45, P3-48 | `integration/test_reconcile_cli.py` |
+| P3-R12 | Verify invariants | P3-15, P3-50 to P3-58 | `integration/test_invariant_checker_v3.py`<br>`integration/test_migration_v3.py`<br>`integration/test_verify_invariants_v3.py` |
+| P3-R13 | Output safety | P3-42, P3-46 | `integration/test_reconcile_cli.py` |
+| P3-R14 | Nothing else moves | P3-31, P3-32 | `integration/test_resolve_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R15 | UD-15 stays and is documented | P3-43, P3-60, P3-61 | `integration/test_cancel_visibility.py`<br>`integration/test_reconcile_cli.py`<br>`subprocess/test_resolve_sessions.py` |
+| P3-R16 | The lease and the epoch | P3-28, P3-47 | `integration/test_reconcile_cli.py`<br>`integration/test_resolve.py` |
+| P3-R17 | Platforms | every test marked All; P3-06 and P3-12 are L only | all P3 test files; the Linux-only tests are P3-06 (frozen Phase 2 build) and P3-12 (real disk full, namespaces) |
+| P3-R18 | Release | P3-70 | `unit/test_release_docs.py` |
+| P3-R19 | Honest records | P3-70, P3-71 | `unit/test_release_docs.py`; P3-71 is a run of the Phase 2 test files, recorded in the acceptance record |
+
+| Other item | Tests |
+| --- | --- |
+| Invariants I13 to I16 and the amended I3 and I4 in `journal verify` (report-only, UD-12) | P3-50 to P3-57 |
+| Invariants I13 to I16 in the test-side checker (H3+) | P3-58 |
+| Resolution write path atomicity and fencing (C9) | P3-27, P3-28 |
+| Nothing is re-sent, retried or reclassified after a resolution (C2, C12) | P3-31, P3-32 |
+| Epoch per command, read-only inspection deferred (UD-13) | P3-47 |
+| Response after `CANCEL_REQUESTED`, kept and made visible (UD-15) | P3-43, P3-60, P3-61 |
+| Phase 2 behaviour that changed on purpose (spec section 10) | P3-71 |
+| Not run locally | macOS, Python 3.11 and 3.13, and power loss. See the acceptance record and the pull request's CI run |

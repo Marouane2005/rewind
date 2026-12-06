@@ -5,9 +5,9 @@
 
 REWIND is a transactional recovery and reconciliation proxy for MCP agents. It sits between an MCP client and one MCP server over stdio. Its long-term purpose is to preserve evidence about tool calls that may cause external side effects, so an uncertain outcome can be investigated instead of being blindly retried.
 
-This repository is the MCP proxy (phase 1) with its durable journal (phase 2) and operator reconciliation (phase 3). It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1 or 2 to version 3, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, lets an operator record what they established about an `IN_DOUBT` call, and states its durability limits plainly. It does not recover, retry, re-send, or execute compensation, and it never verifies an outcome itself.
+This repository is the MCP proxy (phase 1) with its durable journal (phase 2) and operator reconciliation (phase 3), plus a deterministic chaos benchmark (phase 4) that runs from a source checkout and is not part of the wheel. It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1 or 2 to version 3, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, lets an operator record what they established about an `IN_DOUBT` call, and states its durability limits plainly. It does not recover, retry, re-send, or execute compensation, and it never verifies an outcome itself.
 
-Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phase 2 is merged. Phase 3 is implemented (version 0.3.0) on the `phase-3` branch and not yet merged. Its acceptance record is [docs/PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md): it lists what ran locally on Linux, and macOS and the other Python versions are verified by CI on the pull request (see the PR's CI run). Phase 2's acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). CI [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs, including macOS arm64 and x86_64 (on Python 3.12). Linux-only tests are skipped on macOS and are not counted as passes.
+Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 2 and 3 are merged: Phase 3 (version 0.3.0) was merged as pull request #5. Phase 3 is implemented and its acceptance record is [docs/PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md). Phase 4 (version 0.4.0) adds the chaos benchmark. Its acceptance record is [docs/PHASE_4_ACCEPTANCE.md](docs/PHASE_4_ACCEPTANCE.md): it lists what ran locally on Linux, and macOS and the other Python versions are verified by CI on the Phase 4 pull request (see the PR's CI run). Phase 2's acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). CI [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs, including macOS arm64 and x86_64 (on Python 3.12). Linux-only tests are skipped on macOS and are not counted as passes.
 
 REWIND does not provide exactly-once execution. A proxy cannot do that when the upstream system has no idempotency, lookup, or reconciliation support. If the outcome is not known, the journal state is `IN_DOUBT`.
 
@@ -25,6 +25,7 @@ This is not a production deployment and passing tests are not a production-readi
 - **Operator reconciliation.** `rewind journal in-doubt` lists `IN_DOUBT` calls, `rewind journal resolve` records the operator's decision (`CONFIRMED_APPLIED`, `CONFIRMED_NOT_APPLIED` or `ACCEPTED_UNKNOWN`, with evidence and a note) as one append-only resolution row plus one `OPERATOR_RESOLVED` event, and `rewind report reconciliation` counts and lists them. The call stays `IN_DOUBT`; nothing is sent, retried or compensated; every output says REWIND has not verified any outcome. A wrong decision is superseded with `--supersede`, never edited. `journal verify` checks the resolution invariants I13 to I16. See [operations](docs/operations.md#reconciling-an-in_doubt-call).
 - **Durability and corruption handling.** `synchronous=FULL` is mandatory and read back, macOS also sets `fullfsync`, `PRAGMA quick_check` runs at `verify` and `proxy`, an orphan `-wal` file is never bootstrapped over, and every SQLite error becomes one `rewind:` line with exit 2 and no traceback. See [durability](docs/durability.md).
 - **Filesystem allowlist.** Linux uses the directory descriptor's mount id from `/proc/self/fdinfo`. macOS uses `fstatfs` with an ABI-checked structure. Network and other unsupported filesystems are rejected.
+- **Deterministic chaos benchmark** (`python -m benchmarks.chaos`, source checkout only). It runs the real proxy against a local cooperative fake upstream under a seeded list of injected faults (kills at every crash point, upstream exit, malformed frames, held and cancelled calls, injected journal errors, repeated restarts, resolutions), then counts violations from evidence the proxy did not write. The same seed gives the same instances and the same outcome digest. A clean run means no violation was observed in those scenarios; it is not a proof, a score or an exactly-once claim. See [docs/benchmark.md](docs/benchmark.md).
 - **Reports** in text, JSON, and Markdown.
 
 ## Requirements
@@ -136,6 +137,15 @@ A damaged existing database raises an error and is not deleted or recreated.
 
 **Copy `<db>` together with `<db>-wal`.** The journal is the files `<db>`, `<db>-wal`, `<db>-shm` and `<db>.lock`. Committed records can exist only in the `-wal` file, so a copy of `<db>` alone can silently lose them. See [durability](docs/durability.md).
 
+## Chaos benchmark
+
+```bash
+python -m benchmarks.chaos --seed 4 --scenarios ci --list          # print the instances and the digest, run nothing
+python -m benchmarks.chaos --seed 4 --scenarios ci --out /tmp/chaos.json   # run, write chaos.json and chaos.md
+```
+
+`--scenarios` takes `all`, `ci`, or a comma list of families and template ids. An existing `--out` is refused unless `--force`. Exit code 0 means every executed instance passed, 1 a violation or an expectation mismatch, 2 a usage error or a harness error. The benchmark claims nothing beyond the scenarios it ran: REWIND makes no exactly-once claim, and latency is shown for information only. How to read each number, and what it does not prove, is in [docs/benchmark.md](docs/benchmark.md). The specification and test plan are [docs/PHASE_4_SPEC.md](docs/PHASE_4_SPEC.md) and [docs/PHASE_4_TEST_PLAN.md](docs/PHASE_4_TEST_PLAN.md).
+
 ## Contracts
 
 Example contracts live in `examples/contracts/`. They contain no real secrets. The contract format, business-key trust levels, JSON logic subset, and redaction grammar are described in [docs/contract-format.md](docs/contract-format.md).
@@ -173,6 +183,7 @@ Unknown tools are denied. A mutating tool whose outcome cannot be verified must 
 - Durability against power loss depends on the storage stack. REWIND sets `synchronous=FULL` (and `fullfsync` on macOS) and cannot tell whether a device honors flushes. The power-loss harness (P2-54) is optional and has not been run.
 - Every open, including `journal verify`, `report schema` and the reconciliation commands, increments the fencing epoch (UD-13). Read-only inspection is deferred.
 - UD-15 is kept: a response that arrives after `notifications/cancelled` is withheld (the client gets `-32603` / `EVIDENCE_NOT_RECORDED`) and the call becomes `IN_DOUBT`. The late response is not stored, so the operator must establish the outcome elsewhere. `journal in-doubt` shows `cancel_requested: true` for such a call.
+- The chaos benchmark is a local, cooperative, single-machine harness. A report with zero violations means none was observed in the scenarios that ran, on that OS, Python and commit. The real disk-full scenario is not run (it is listed as `not_run` in every report that selects it), no power loss is injected, and the benchmark reports no external-outcome accuracy because REWIND classifies no external outcome.
 - A resolution cannot be deleted. It can only be superseded; both rows stay. A direct SQL writer can bypass the write path, which is why `journal verify` checks I13 to I16.
 - No downgrade from schema version 3. A Phase 2 build refuses a version 3 journal and a Phase 1 build reports it as damaged. Neither modifies it.
 - The Phase 2 tests passed in CI on Linux (Python 3.11, 3.12, 3.13), macOS arm64 and macOS x86_64 (Python 3.12 only on macOS). 14 Linux-only tests are skipped on macOS by design. The CI evidence does not record the measured `F_FULLFSYNC` cost, and no power-loss test has been run.
@@ -192,7 +203,8 @@ src/rewind/
   journal/        schema (v3, frozen v2 and v1), bootstrap, migration and backup, integrity checks, fencing,
                   restart classification, resolutions and read queries, SQLite error mapping, invariant report
   platform/       Linux mountinfo and Darwin fstatfs validation
-tests/            unit, integration (in-memory sessions), and subprocess tests
+tests/            unit, integration (in-memory sessions), subprocess tests, and tests of the benchmark itself
+benchmarks/       the deterministic chaos benchmark (outside the wheel); committed reports go in benchmarks/reports/
 examples/         contracts, an example MCP server, and a demo client
 docs/             architecture, operations, schema, threat model, traceability
 ```
@@ -210,14 +222,15 @@ docs/             architecture, operations, schema, threat model, traceability
 - [Phase 1 scope](docs/phase-1-scope.md), [acceptance](docs/PHASE_1_ACCEPTANCE.md), and [traceability](docs/traceability.md)
 - Phase 2: [specification](docs/PHASE_2_SPEC.md), [test plan](docs/PHASE_2_TEST_PLAN.md), [architecture review](docs/PHASE_2_ARCHITECTURE_REVIEW.md), [acceptance record](docs/PHASE_2_ACCEPTANCE.md)
 - Phase 3: [specification](docs/PHASE_3_SPEC.md), [test plan](docs/PHASE_3_TEST_PLAN.md), [acceptance record](docs/PHASE_3_ACCEPTANCE.md)
+- Phase 4: [specification](docs/PHASE_4_SPEC.md), [test plan](docs/PHASE_4_TEST_PLAN.md), [acceptance record](docs/PHASE_4_ACCEPTANCE.md), and [how to run and read the benchmark](docs/benchmark.md)
 - [Developer guide](docs/developer.md)
 
 ## Development
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m ruff check src tests examples
-python -m ruff format --check src tests examples
+python -m ruff check src tests examples benchmarks
+python -m ruff format --check src tests examples benchmarks
 python -m mypy
 python -m pytest
 ```

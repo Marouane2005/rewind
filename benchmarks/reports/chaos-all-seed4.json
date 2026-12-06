@@ -1,0 +1,3497 @@
+{
+  "harness_errors": [],
+  "informational": {
+    "latency_ms_by_family": {
+      "cancel": {
+        "max": 410.7,
+        "sum": 1597.7
+      },
+      "control": {
+        "max": 404.4,
+        "sum": 404.4
+      },
+      "io-error": {
+        "max": 442.5,
+        "sum": 1235.4
+      },
+      "kill": {
+        "max": 441.6,
+        "sum": 3512.5
+      },
+      "malformed": {
+        "max": 460.4,
+        "sum": 2137.2
+      },
+      "resolve": {
+        "max": 1186.6,
+        "sum": 1186.6
+      },
+      "restart": {
+        "max": 512.0,
+        "sum": 512.0
+      },
+      "slow": {
+        "max": 439.4,
+        "sum": 1234.0
+      },
+      "upstream-exit": {
+        "max": 407.6,
+        "sum": 809.7
+      }
+    }
+  },
+  "instances": [
+    {
+      "detail": "",
+      "family": "malformed",
+      "id": "malformed.garbage#0",
+      "latency_ms": 442.6,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "at": 1,
+        "mode": "garbage-line",
+        "pad": 30,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "error"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "malformed.garbage"
+    },
+    {
+      "detail": "",
+      "family": "upstream-exit",
+      "id": "exit.pending#0",
+      "latency_ms": 407.6,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 29,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "error"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 1
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_NOT_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "exit.pending"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP7#0",
+      "latency_ms": 394.2,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "calls": 1,
+        "pad": 29,
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result"
+        ],
+        "client_results_per_id": [
+          1
+        ],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "kill.CP7"
+    },
+    {
+      "detail": "",
+      "family": "slow",
+      "id": "slow.eof#0",
+      "latency_ms": 420.3,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 3,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "error"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 1,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "slow.eof"
+    },
+    {
+      "detail": "",
+      "family": "upstream-exit",
+      "id": "exit.after-init#0",
+      "latency_ms": 402.1,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 23,
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [],
+      "status": "pass",
+      "steps": {
+        "client_replies": [],
+        "client_results_per_id": [],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 0
+      },
+      "template": "exit.after-init"
+    },
+    {
+      "detail": "",
+      "family": "cancel",
+      "id": "cancel.kill#0",
+      "latency_ms": 375.0,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 0,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "CANCEL_REQUESTED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 1,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "cancel.kill"
+    },
+    {
+      "detail": "",
+      "family": "io-error",
+      "id": "io.busy#0",
+      "latency_ms": 391.9,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 31,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "point": "intent",
+        "restarts": 1,
+        "skip": 0
+      },
+      "round": 0,
+      "rows": [],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "error"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "resolutions": [],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 0
+      },
+      "template": "io.busy"
+    },
+    {
+      "detail": "",
+      "family": "cancel",
+      "id": "cancel.held#0",
+      "latency_ms": 410.7,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 23,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "CANCEL_REQUESTED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "EVIDENCE_NOT_RECORDED"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "in_doubt_cancel_requested": [
+          true
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 1
+          },
+          "superseded_resolutions": 1,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN",
+              "CONFIRMED_NOT_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "cancel.held"
+    },
+    {
+      "detail": "",
+      "family": "io-error",
+      "id": "io.full#0",
+      "latency_ms": 401.0,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 4,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "point": "intent",
+        "restarts": 1,
+        "skip": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "error"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "resolutions": [],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "io.full"
+    },
+    {
+      "detail": "",
+      "family": "cancel",
+      "id": "cancel.unknown#0",
+      "latency_ms": 404.1,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 23,
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result"
+        ],
+        "client_results_per_id": [
+          1
+        ],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "cancel.unknown"
+    },
+    {
+      "detail": "",
+      "family": "malformed",
+      "id": "malformed.oversize#0",
+      "latency_ms": 386.7,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 4,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "error"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 1,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 1,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_NOT_APPLIED",
+              "ACCEPTED_UNKNOWN"
+            ],
+            "jsonrpc_id": "8"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "malformed.oversize"
+    },
+    {
+      "detail": "",
+      "family": "resolve",
+      "id": "resolve.mixed#0",
+      "latency_ms": 1186.6,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 5,
+        "in_doubt_expected": 5,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "order": [
+          "CP2",
+          "CP4",
+          "CP5",
+          "CP3"
+        ],
+        "pad": 19,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "IN_DOUBT"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESTART_IN_DOUBT"
+          ],
+          "jsonrpc_id": "9",
+          "state": "IN_DOUBT"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "10",
+          "state": "IN_DOUBT"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST"
+          ],
+          "jsonrpc_id": "11",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none",
+          "none",
+          "none",
+          "none",
+          "error"
+        ],
+        "client_results_per_id": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 5,
+          "resolved": 3,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 1,
+            "CONFIRMED_APPLIED": 2,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 2
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          },
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN"
+            ],
+            "jsonrpc_id": "8"
+          },
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "10"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "killed",
+          "killed",
+          "killed",
+          "killed",
+          "error"
+        ],
+        "upstream_calls_after_fault": 4
+      },
+      "template": "resolve.mixed"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP2#0",
+      "latency_ms": 372.5,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 5,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          }
+        ],
+        "restarts": 2,
+        "skip": 0
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 1,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 2,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_NOT_APPLIED",
+              "CONFIRMED_NOT_APPLIED",
+              "ACCEPTED_UNKNOWN"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 0
+      },
+      "template": "kill.CP2"
+    },
+    {
+      "detail": "",
+      "family": "io-error",
+      "id": "io.io#0",
+      "latency_ms": 442.5,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 18,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "point": "intent",
+        "restarts": 2,
+        "skip": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "error"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "resolutions": [],
+        "restart_classified": [
+          0,
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "io.io"
+    },
+    {
+      "detail": "",
+      "family": "control",
+      "id": "control.clean#0",
+      "latency_ms": 404.4,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "calls": 3,
+        "pad": 29,
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "9",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "result",
+          "result"
+        ],
+        "client_results_per_id": [
+          1,
+          1,
+          1
+        ],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 3
+      },
+      "template": "control.clean"
+    },
+    {
+      "detail": "",
+      "family": "malformed",
+      "id": "malformed.bad-id-type#0",
+      "latency_ms": 410.1,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "at": 2,
+        "mode": "bad-id-type",
+        "pad": 9,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "error"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "8"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "malformed.bad-id-type"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP1#0",
+      "latency_ms": 363.1,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 31,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1,
+        "skip": 0
+      },
+      "round": 0,
+      "rows": [],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "resolutions": [],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 0
+      },
+      "template": "kill.CP1"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP6#0",
+      "latency_ms": 374.4,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 29,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 1,
+        "skip": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "none"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "resolutions": [],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "kill.CP6"
+    },
+    {
+      "detail": "",
+      "family": "slow",
+      "id": "slow.kill#0",
+      "latency_ms": 374.3,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 27,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "slow.kill"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP5#0",
+      "latency_ms": 418.9,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 18,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          }
+        ],
+        "restarts": 2,
+        "skip": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "none"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 1,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN",
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "8"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "kill.CP5"
+    },
+    {
+      "detail": "",
+      "family": "slow",
+      "id": "slow.release#0",
+      "latency_ms": 439.4,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "calls": 2,
+        "pad": 27,
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "result"
+        ],
+        "client_results_per_id": [
+          1,
+          1
+        ],
+        "held_events": [
+          [
+            "INTENT_RECORDED",
+            "FORWARDED"
+          ],
+          [
+            "INTENT_RECORDED",
+            "FORWARDED"
+          ]
+        ],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "slow.release"
+    },
+    {
+      "detail": "",
+      "family": "malformed",
+      "id": "malformed.unknown-id#0",
+      "latency_ms": 460.4,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "at": 2,
+        "mode": "unknown-id",
+        "pad": 0,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          }
+        ],
+        "restarts": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result",
+          "error"
+        ],
+        "client_results_per_id": [
+          1,
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "8"
+          }
+        ],
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "malformed.unknown-id"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.sql#0",
+      "latency_ms": 380.8,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "contains": "UPDATE tool_calls SET state",
+        "nth": 1,
+        "pad": 1,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "point": 5,
+        "restarts": 2,
+        "when": "after"
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 1,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 1,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN",
+              "ACCEPTED_UNKNOWN"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "kill.sql"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP4#0",
+      "latency_ms": 441.6,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 2,
+        "in_doubt_expected": 2,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 6,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2,
+        "skip": 1
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        },
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "8",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none",
+          "none"
+        ],
+        "client_results_per_id": [
+          0,
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 2,
+          "resolved": 2,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 1
+          },
+          "superseded_resolutions": 1,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN",
+              "CONFIRMED_NOT_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          },
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "8"
+          }
+        ],
+        "restart_classified": [
+          2,
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 2
+      },
+      "template": "kill.CP4"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP8#0",
+      "latency_ms": 389.2,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 32,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          }
+        ],
+        "restarts": 1,
+        "skip": 0
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "CANCEL_REQUESTED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 1,
+            "CONFIRMED_NOT_APPLIED": 0
+          },
+          "superseded_resolutions": 0,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "CONFIRMED_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "kill.CP8"
+    },
+    {
+      "detail": "",
+      "family": "cancel",
+      "id": "cancel.late#0",
+      "latency_ms": 407.9,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": 0,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 17,
+        "restarts": 2
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result"
+        ],
+        "client_results_per_id": [
+          1
+        ],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0,
+          0
+        ],
+        "sessions": [
+          "ok"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "cancel.late"
+    },
+    {
+      "detail": "",
+      "family": "kill",
+      "id": "kill.CP3#0",
+      "latency_ms": 377.8,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 4,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ],
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "ACCEPTED_UNKNOWN",
+                null
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2,
+        "skip": 0
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "RESTART_IN_DOUBT",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED",
+            "OPERATOR_RESOLVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "none"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "reconciliation": {
+          "in_doubt_total": 1,
+          "resolved": 1,
+          "resolved_by_decision": {
+            "ACCEPTED_UNKNOWN": 0,
+            "CONFIRMED_APPLIED": 0,
+            "CONFIRMED_NOT_APPLIED": 1
+          },
+          "superseded_resolutions": 2,
+          "unresolved": 0
+        },
+        "resolutions": [
+          {
+            "decisions": [
+              "ACCEPTED_UNKNOWN",
+              "CONFIRMED_APPLIED",
+              "CONFIRMED_NOT_APPLIED"
+            ],
+            "jsonrpc_id": "7"
+          }
+        ],
+        "restart_classified": [
+          1,
+          0,
+          0
+        ],
+        "sessions": [
+          "killed"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "kill.CP3"
+    },
+    {
+      "detail": "",
+      "family": "restart",
+      "id": "restart.idempotent#0",
+      "latency_ms": 512.0,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 1,
+        "in_doubt_expected": 1,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "pad": 8,
+        "restarts": 1,
+        "source": "exit.pending",
+        "source_params": {
+          "pad": 6,
+          "plan": [
+            {
+              "select": true,
+              "steps": [
+                [
+                  "ACCEPTED_UNKNOWN",
+                  null
+                ],
+                [
+                  "CONFIRMED_APPLIED",
+                  "EXTERNALLY_RECONCILED"
+                ]
+              ]
+            },
+            {
+              "select": true,
+              "steps": [
+                [
+                  "CONFIRMED_APPLIED",
+                  "EXTERNALLY_RECONCILED"
+                ],
+                [
+                  "CONFIRMED_NOT_APPLIED",
+                  "EXTERNALLY_RECONCILED"
+                ],
+                [
+                  "CONFIRMED_APPLIED",
+                  "RESPONSE_CONFIRMED"
+                ]
+              ]
+            },
+            {
+              "select": true,
+              "steps": [
+                [
+                  "CONFIRMED_NOT_APPLIED",
+                  "RESPONSE_CONFIRMED"
+                ]
+              ]
+            },
+            {
+              "select": true,
+              "steps": [
+                [
+                  "CONFIRMED_NOT_APPLIED",
+                  "EXTERNALLY_RECONCILED"
+                ]
+              ]
+            }
+          ],
+          "restarts": 1
+        }
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "TRANSPORT_LOST"
+          ],
+          "jsonrpc_id": "7",
+          "state": "IN_DOUBT"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "error"
+        ],
+        "client_results_per_id": [
+          0
+        ],
+        "orphan_terminated": 0,
+        "restart_classified": [
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "restart.idempotent"
+    },
+    {
+      "detail": "",
+      "family": "malformed",
+      "id": "malformed.duplicate#0",
+      "latency_ms": 437.4,
+      "measures": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "false_certainty_parts": [
+          0,
+          0,
+          0
+        ],
+        "in_doubt": 0,
+        "in_doubt_expected": null,
+        "lost_intent": 0,
+        "outcome_match": true,
+        "verify": "clean"
+      },
+      "params": {
+        "at": 1,
+        "mode": "duplicate-response",
+        "pad": 27,
+        "plan": [
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": true,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ]
+            ]
+          },
+          {
+            "select": false,
+            "steps": [
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "RESPONSE_CONFIRMED"
+              ],
+              [
+                "CONFIRMED_NOT_APPLIED",
+                "EXTERNALLY_RECONCILED"
+              ]
+            ]
+          }
+        ],
+        "restarts": 2
+      },
+      "round": 0,
+      "rows": [
+        {
+          "business_key_trust": "CALL_ID_FALLBACK",
+          "events": [
+            "INTENT_RECORDED",
+            "FORWARDED",
+            "RESPONSE_OBSERVED"
+          ],
+          "jsonrpc_id": "7",
+          "state": "RESPONSE_OBSERVED"
+        }
+      ],
+      "status": "pass",
+      "steps": {
+        "client_replies": [
+          "result"
+        ],
+        "client_results_per_id": [
+          1
+        ],
+        "orphan_terminated": 0,
+        "resolutions": [],
+        "restart_classified": [
+          0,
+          0,
+          0
+        ],
+        "sessions": [
+          "error"
+        ],
+        "upstream_calls_after_fault": 1
+      },
+      "template": "malformed.duplicate"
+    }
+  ],
+  "not_run": [
+    {
+      "reason": "real disk-full needs Linux user and mount namespaces; the existing harness supports it only for the migration",
+      "template": "io.real-disk-full"
+    }
+  ],
+  "provenance": {
+    "command": [
+      "python",
+      "-m",
+      "benchmarks.chaos",
+      "--seed",
+      "4",
+      "--scenarios",
+      "all",
+      "--rounds",
+      "1",
+      "--out",
+      "benchmarks/reports/chaos-all-seed4.json"
+    ],
+    "commit": "888823d597de5d86f128b5a7e728709385cafb31",
+    "dirty": false,
+    "duration_s": 43.9,
+    "os": "Linux-6.18.66+-x86_64-with-glibc2.41",
+    "outcome_digest": "60089d726aa1244fb0defe377ff781f3dc1ef4a9dd7e4b2aa3ab9ba17b296529",
+    "python": "3.12.15",
+    "rewind_version": "0.4.0",
+    "rounds": 1,
+    "scenarios": "all",
+    "schedule_digest": "729f7fd61e857a2af2baca37883bba9afd3350dc6572e8fffcd1be8f2b4c7bc5",
+    "seed": 4,
+    "sqlite": "3.53.1",
+    "started_utc": "2026-12-06T16:50:46Z"
+  },
+  "result": "pass",
+  "schema": "rewind-chaos-report/1",
+  "statements": [
+    "REWIND makes no exactly-once claim. An outcome that evidence cannot establish stays IN_DOUBT, and nothing is ever re-sent or retried automatically.",
+    "Zero violations observed is not a proof. It means none was observed in the scenarios that ran, on this OS, Python and commit. It is not a score, not a comparison and not a target.",
+    "Every scenario ran the real proxy as a subprocess against a local cooperative fake upstream that writes a receipt before it acts. It says nothing about a real server, a network or real power loss.",
+    "Latency is informational. It is never a pass criterion and is shown only in its own section."
+  ],
+  "totals": {
+    "by_family": {
+      "cancel": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 2,
+        "instances": 4,
+        "lost_intent": 0,
+        "passed": 4
+      },
+      "control": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 0,
+        "instances": 1,
+        "lost_intent": 0,
+        "passed": 1
+      },
+      "io-error": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 0,
+        "instances": 3,
+        "lost_intent": 0,
+        "passed": 3
+      },
+      "kill": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 7,
+        "instances": 9,
+        "lost_intent": 0,
+        "passed": 9
+      },
+      "malformed": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 4,
+        "instances": 5,
+        "lost_intent": 0,
+        "passed": 5
+      },
+      "resolve": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 5,
+        "instances": 1,
+        "lost_intent": 0,
+        "passed": 1
+      },
+      "restart": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 1,
+        "instances": 1,
+        "lost_intent": 0,
+        "passed": 1
+      },
+      "slow": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 2,
+        "instances": 3,
+        "lost_intent": 0,
+        "passed": 3
+      },
+      "upstream-exit": {
+        "duplicate_side_effects": 0,
+        "false_certainty": 0,
+        "in_doubt": 1,
+        "instances": 2,
+        "lost_intent": 0,
+        "passed": 2
+      }
+    },
+    "dser_by_key_trust": {
+      "CALL_ID_FALLBACK": {
+        "calls": 39,
+        "duplicate_side_effects": 0
+      },
+      "strong": {
+        "calls": 0,
+        "duplicate_side_effects": null
+      },
+      "unattributed_duplicate_side_effects": 0
+    },
+    "duplicate_side_effects": 0,
+    "false_certainty": 0,
+    "false_certainty_parts": [
+      0,
+      0,
+      0
+    ],
+    "in_doubt": 22,
+    "instances": {
+      "executed": 29,
+      "fail": 0,
+      "harness_error": 0,
+      "pass": 29
+    },
+    "intents_sent": 43,
+    "lost_intent": 0,
+    "rows": 39,
+    "upstream_calls_after_fault": 37
+  },
+  "violations": []
+}

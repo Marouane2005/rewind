@@ -259,7 +259,7 @@ def _journal(argv: list[str]) -> int:
         description=(
             "Create or adopt (init), verify, or migrate (migrate) a journal. Each takes the single-writer lease; "
             "opening an existing journal increments the fencing epoch. migrate upgrades a schema version 1 "
-            "journal to version 2 after writing a backup next to it; it never downgrades."
+            "or 2 journal to the latest version (3) after writing a backup next to it; it never downgrades."
         ),
     )
     parser.add_argument("action", choices=("init", "verify", "migrate"))
@@ -382,7 +382,7 @@ Options for proxy, before --upstream:
 
 Run 'rewind COMMAND --help' for details on one command.
 REWIND does not retry ambiguous calls and does not execute compensation.
-'rewind journal migrate' upgrades a version 1 journal to version 2 (backup first, forward-only);
-'rewind proxy' refuses a version 1 journal until it is migrated.
+'rewind journal migrate' upgrades a version 1 or 2 journal to version 3 (backup first, forward-only);
+'rewind proxy' refuses a version 1 or 2 journal until it is migrated.
 """
     print(text, end="")

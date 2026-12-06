@@ -1,4 +1,4 @@
-"""Migration of a version 1 journal to version 2 (spec S2, test plan 5.6)."""
+"""Migration of a version 1 journal (Phase 2 spec S2, test plan 5.6); since Phase 3 it ends at version 3."""
 
 from __future__ import annotations
 
@@ -45,13 +45,13 @@ def test_p2_60_migrate_then_verify_preserves_every_row(v1_journal: V1Fixture) ->
     pid = process.proc.pid
     migrated = process.communicate_result()
     assert migrated.returncode == 0, migrated.stderr
-    assert "schema_version: 2" in migrated.stdout
+    assert "schema_version: 3" in migrated.stdout
     assert f"lease_epoch: {epoch + 1}" in migrated.stdout
     backup = Path(re.search(r"^backup: (.+)$", migrated.stdout, re.MULTILINE).group(1))  # type: ignore[union-attr]
     assert re.fullmatch(rf"journal\.sqlite\.v1-backup-\d{{8}}T\d{{6}}Z-e{epoch}", backup.name)
-    assert "migrated journal schema version 1 -> 2" in migrated.stderr  # UD-8: logged on stderr
+    assert "migrated journal schema version 1 -> 3" in migrated.stderr  # UD-8: logged on stderr
 
-    snapshots.verify_version(db, 2)
+    snapshots.verify_version(db, 3)
     assert snapshots.preserved_digests(db) == digests  # seven tables identical, event_id and created_at included
     lease = snapshots.lease_row(db)
     assert lease["id"] == lease_before["id"] == 1
@@ -63,7 +63,7 @@ def test_p2_60_migrate_then_verify_preserves_every_row(v1_journal: V1Fixture) ->
     assert lease["acquired_at"] >= started
     meta = snapshots.meta_row(db)
     assert meta["id"] == meta_before["id"] == 1
-    assert meta["schema_version"] == 2
+    assert meta["schema_version"] == 3
     assert meta["applied_at"] >= started
     assert_valid(db, previous_epoch=epoch, expect_epoch=epoch + 1)
 
@@ -75,7 +75,7 @@ def test_p2_60_migrate_then_verify_preserves_every_row(v1_journal: V1Fixture) ->
     assert_valid(db, expect_epoch=epoch + 2)
 
 
-def test_p2_63_migrated_journal_is_identical_to_a_fresh_version_2_journal(
+def test_p2_63_migrated_journal_is_identical_to_a_fresh_latest_version_journal(
     v1_journal: V1Fixture, tmp_path: Path
 ) -> None:
     assert run_cli("journal", "migrate", "--db", v1_journal.path).returncode == 0
@@ -98,10 +98,10 @@ def test_p2_63_migrated_journal_is_identical_to_a_fresh_version_2_journal(
     assert set(migrated) == set(reference) and len(migrated) == 21
     assert {k: fingerprint_sql(v) for k, v in migrated.items()} == {k: fingerprint_sql(v) for k, v in reference.items()}
     for sql in migrated.values():
-        assert not re.search(r'"(journal_events|schema_meta)(_v1)?"', sql), sql
+        assert not re.search(r'"(journal_events|schema_meta)(_v[12])?"', sql), sql
     migrated_conn, fresh_conn = snapshots.ro_connect(v1_journal.path), snapshots.ro_connect(fresh)
     try:
-        verify_connection(migrated_conn, fresh_conn, 2)  # table_info, foreign_key_list, index_list/info as well
+        verify_connection(migrated_conn, fresh_conn, 3)  # table_info, foreign_key_list, index_list/info as well
     finally:
         migrated_conn.close()
         fresh_conn.close()
@@ -182,7 +182,7 @@ def test_p2_68_d_a_backup_that_differs_from_the_journal_is_discarded(v1_journal:
     assert not list(db.parent.glob("*.tmp"))
 
 
-def test_p2_70_migrating_a_version_2_journal_changes_nothing_but_the_epoch(tmp_path: Path) -> None:
+def test_p2_70_migrating_a_current_journal_changes_nothing_but_the_epoch(tmp_path: Path) -> None:
     db = tmp_path / "journal.sqlite"
     with Journal.open(db):
         pass
@@ -191,14 +191,14 @@ def test_p2_70_migrating_a_version_2_journal_changes_nothing_but_the_epoch(tmp_p
     names = snapshots.object_names(db)
     completed = run_cli("journal", "migrate", "--db", db)
     assert completed.returncode == 0, completed.stderr
-    assert "already at schema version 2" in completed.stdout
+    assert "already at schema version 3" in completed.stdout
     assert "backup:" not in completed.stdout
     assert snapshots.preserved_digests(db) == digests
     assert snapshots.meta_row(db) == meta  # applied_at not rewritten: no DDL, no metadata change
     assert snapshots.object_names(db) == names
     assert not _backup_files(tmp_path)
     assert snapshots.lease_row(db)["epoch"] == 2
-    snapshots.verify_version(db, 2)
+    snapshots.verify_version(db, 3)
     assert_valid(db, expect_epoch=2)
 
 
@@ -213,7 +213,7 @@ def test_p2_71_foreign_keys_are_enforced_after_migration(v1_journal: V1Fixture) 
             )
         count = journal.connection.execute("SELECT COUNT(*) FROM journal_events WHERE call_id = 'ghost'").fetchone()[0]
         assert count == 0
-        # The version 2 event type is accepted for a real call.
+        # The version 2 event type (and the version 3 one, see P3-09) is accepted for a real call.
         with journal.write() as conn:
             conn.execute(
                 "INSERT INTO journal_events (call_id, tx_id, seq, event_type, created_at) "
@@ -246,7 +246,7 @@ def test_p2_41_migrate_and_verify_are_refused_while_another_process_holds_the_le
     finally:
         os.close(holder)
     before.assert_logically_unchanged()
-    # And against a version 2 journal that a live Journal holds.
+    # And against a current journal that a live Journal holds.
     held = tmp_path / "held" / "journal.sqlite"
     held.parent.mkdir()
     with Journal.open(held):
@@ -276,7 +276,7 @@ def test_p2_45_two_concurrent_migrations_one_wins_and_one_backup_exists(v1_journ
     release.write_text("go")
     result = winner.communicate_result()
     assert result.returncode == 0, result.stderr
-    snapshots.verify_version(db, 2)
+    snapshots.verify_version(db, 3)
     assert snapshots.preserved_digests(db) == digests
     assert snapshots.lease_row(db)["epoch"] == v1_journal.epoch + 1
     assert len(_backup_files(db.parent)) == 1

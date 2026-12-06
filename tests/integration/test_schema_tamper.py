@@ -1,4 +1,4 @@
-"""P2-36 (tampered version 2) and P2-67 (tampered version 1, migration refused)."""
+"""P2-36 (tampered current version) and P2-67 (tampered version 1, migration refused)."""
 
 from __future__ import annotations
 
@@ -18,17 +18,19 @@ from rewind.journal.store import Journal
 
 
 @pytest.fixture(scope="module")
-def v2_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    db = tmp_path_factory.mktemp("v2-template") / "journal.sqlite"
+def current_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    db = tmp_path_factory.mktemp("current-template") / "journal.sqlite"
     with Journal.open(db):
         pass
     return db
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_p2_36_every_tamper_case_is_corruption_on_a_v2_journal(case: str, v2_template: Path, tmp_path: Path) -> None:
+def test_p2_36_every_tamper_case_is_corruption_on_a_current_journal(
+    case: str, current_template: Path, tmp_path: Path
+) -> None:
     db = tmp_path / "journal.sqlite"
-    shutil.copy2(v2_template, db)
+    shutil.copy2(current_template, db)
     apply_tamper(db, case)
     before = snapshots.file_sha256(db)
     with pytest.raises(JournalCorruptionError):
@@ -36,14 +38,14 @@ def test_p2_36_every_tamper_case_is_corruption_on_a_v2_journal(case: str, v2_tem
     line = assert_one_line_error(run_cli("journal", "verify", "--db", db))
     assert "Traceback" not in line
     assert snapshots.file_sha256(db) == before  # refused and not repaired
-    assert violations(db) == {("I10", ("2",))} or case == "drop-schema_meta"
+    assert violations(db) == {("I10", ("3",))} or case == "drop-schema_meta"
     if case == "drop-schema_meta":
         assert violations(db) == {("I10", ("None",))}
 
 
 def _has_v1_leftovers(db: Path) -> bool:
     names = snapshots.object_names(db)
-    return any(name.endswith("_v1") for name in names)
+    return any(name.endswith(("_v1", "_v2")) for name in names)
 
 
 @pytest.mark.parametrize("case", CASES)

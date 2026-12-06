@@ -25,7 +25,7 @@ def test_pragmas_and_inventory(journal: Journal) -> None:
     status = journal.status()
     assert status["counts"] == {"tables": 9, "triggers": 8, "indexes": 4}
     assert status["total_explicit_objects"] == 21
-    assert status["schema_version"] == 2  # P2-R5: a new journal is created at the newest version
+    assert status["schema_version"] == 3  # P2-R5: a new journal is created at the newest version
     assert journal.epoch == 1
     source = Path(__file__).resolve().parents[2] / "src" / "rewind"
     for path in source.rglob("*.py"):
@@ -75,7 +75,7 @@ def test_d9_atomic_bootstrap(tmp_path: Path) -> None:
     journal = Journal.open(db)
     assert journal.epoch == 1
     version = journal.connection.execute("SELECT schema_version FROM schema_meta").fetchone()[0]
-    assert version == 2  # P2-R5
+    assert version == 3  # P2-R5
     journal.close()
 
 

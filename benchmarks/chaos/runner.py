@@ -297,8 +297,7 @@ class Session:
         self.ctx = ctx
         self.proc = proc
 
-    def handshake(self) -> None:
-        self.ctx.step = "handshake"
+    def send_initialize(self) -> None:
         self.proc.send_json(
             {
                 "jsonrpc": "2.0",
@@ -311,6 +310,10 @@ class Session:
                 },
             }
         )
+
+    def handshake(self) -> None:
+        self.ctx.step = "handshake"
+        self.send_initialize()
         reply = self.read_frame()
         if reply is None or "result" not in reply:
             raise HarnessError(f"initialize was not answered: {reply!r}")
@@ -445,6 +448,7 @@ def finish(ctx: Instance, phase: Phase) -> None:
     """Restart and classify, resolve (when asked), restart again, measure, verify last (P4-R7, P4-R8, P4-R9)."""
 
     ctx.baseline = metrics.receipt_counts(ctx.receipt_lines())
+    ctx.steps["upstream_calls_after_fault"] = sum(ctx.baseline.values())
     pending = [r for r in ctx.rows() if r["state"] in PENDING_STATES]
     first = ctx.restart()
     expected = len(pending) if phase.expected_classified is None else phase.expected_classified
@@ -464,6 +468,26 @@ def finish(ctx: Instance, phase: Phase) -> None:
     measure(ctx, phase)
 
 
+def record_client_view(ctx: Instance) -> None:
+    """What the client was shown per intent: ``result``, ``EVIDENCE_NOT_RECORDED``, ``error`` or ``none``."""
+
+    replies: list[str] = []
+    results: list[int] = []
+    for intent in ctx.intents:
+        frames = [f for f in ctx.frames if f.get("id") == intent.rpc_id and ("result" in f or "error" in f)]
+        errors = [f["error"] for f in frames if "error" in f]
+        code = (errors[0].get("data") or {}).get("rewind_code") if errors else None
+        results.append(sum(1 for f in frames if "result" in f))
+        if results[-1]:
+            replies.append("result")
+        elif code == "EVIDENCE_NOT_RECORDED":
+            replies.append(code)
+        else:
+            replies.append("error" if errors else "none")
+    ctx.steps["client_replies"] = replies
+    ctx.steps["client_results_per_id"] = results
+
+
 def measure(ctx: Instance, phase: Phase) -> None:
     ctx.step = "measures"
     lines = ctx.receipt_lines()
@@ -476,6 +500,7 @@ def measure(ctx: Instance, phase: Phase) -> None:
         ctx.expect(matched, f"{in_doubt} rows IN_DOUBT, expected {phase.expected_in_doubt}")
     ctx.expect(len(ctx.tool_call_receipts()) <= len(ctx.intents), "more tools/call receipts than intents sent")
     ctx.final_rows = ctx.rows()
+    record_client_view(ctx)
     verify = metrics.run_verify(ctx.db)  # last: it raises the fencing epoch (P3-R16)
     ctx.harness_error = verify.harness_error
     ctx.measures = {

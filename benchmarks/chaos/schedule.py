@@ -42,14 +42,15 @@ REAL_DISK_FULL = {
 
 # Statements of one tool-call transaction (docs/PHASE_4_SPEC.md section 6, kill.sql). Each point kills the proxy
 # at the nth statement of that text. (contains, nth, when, journal row left behind, upstream tools/call receipts).
+# The proxy writes the call to the upstream after the intent commits and before the FORWARDED mark (CP3).
 SQL_POINTS: tuple[tuple[str, int, str, str | None, int], ...] = (
     ("INSERT INTO tool_calls", 1, "before", None, 0),
     ("INSERT INTO tool_calls", 1, "after", None, 0),
     ("SELECT COALESCE(MAX(seq)", 1, "before", None, 0),
     ("INSERT INTO journal_events", 1, "after", None, 0),
-    ("UPDATE tool_calls SET state", 1, "before", "INTENT_RECORDED", 0),
-    ("UPDATE tool_calls SET state", 1, "after", "INTENT_RECORDED", 0),
-    ("INSERT INTO journal_events", 2, "after", "INTENT_RECORDED", 0),
+    ("UPDATE tool_calls SET state", 1, "before", "INTENT_RECORDED", 1),
+    ("UPDATE tool_calls SET state", 1, "after", "INTENT_RECORDED", 1),
+    ("INSERT INTO journal_events", 2, "after", "INTENT_RECORDED", 1),
     ("UPDATE tool_calls SET state", 2, "before", "FORWARDED", 1),
     ("INSERT INTO journal_events", 3, "after", "FORWARDED", 1),
 )

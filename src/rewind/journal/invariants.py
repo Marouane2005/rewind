@@ -2,7 +2,8 @@
 
 Covered: I1 (events 1..n, no gap), I2 (seq 1 is INTENT_RECORDED), I3 (state matches the last event),
 I4 (events form a path in the state machine), I5 (evidence fields), I8 (at most one RESTART_IN_DOUBT),
-and, since schema version 3, I13 to I16 (operator resolutions, Phase 3 spec section 7). Not covered here: I6 and I9 need an earlier observation, I7 holds only after a classification, and I10
+and, since schema version 3, I13 to I16 (operator resolutions, Phase 3 spec section 7).
+Not covered here: I6 and I9 need an earlier observation, I7 holds only after a classification, and I10
 is the structural verification that already refuses the open.
 
 The check only reads. It never changes a row and its findings never change an exit code.

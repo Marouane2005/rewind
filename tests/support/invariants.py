@@ -1,4 +1,4 @@
-"""H3: journal invariant checker (spec 6.1, I1-I10).
+"""H3+: journal invariant checker (Phase 2 spec 6.1, I1-I10; Phase 3 spec 7, I13-I16 and the amended I3/I4).
 
 Reads through a separate read-only connection, never through ``Journal``, so it
 takes no lease and does not change the epoch. I11 and I12 need the receipt log
@@ -25,7 +25,10 @@ _EVENT_STATE = {
     "CANCEL_REQUESTED": "CANCEL_REQUESTED",
     "TRANSPORT_LOST": "IN_DOUBT",
     "RESTART_IN_DOUBT": "IN_DOUBT",
+    "OPERATOR_RESOLVED": "IN_DOUBT",
 }
+RESOLUTION_DECISIONS = ("CONFIRMED_APPLIED", "CONFIRMED_NOT_APPLIED", "ACCEPTED_UNKNOWN")
+_EVIDENCE = ("EXTERNALLY_RECONCILED", "RESPONSE_CONFIRMED")
 _PENDING = ("INTENT_RECORDED", "FORWARDED", "CANCEL_REQUESTED")
 _EDGES = {
     ("INTENT_RECORDED", "FORWARDED"),
@@ -90,6 +93,12 @@ def _check_data(
                 key,
             ).fetchall()
             _check_row(found, key, str(state), evs, classified_tx_ids)
+            resolutions = conn.execute(
+                "SELECT decision, evidence FROM operator_resolutions "
+                "WHERE call_id = ? AND tx_id = ? AND compensation_id IS NULL ORDER BY resolution_id",
+                key,
+            ).fetchall()
+            _check_resolutions(found, key, str(state), evs, resolutions)
         epoch = int(conn.execute("SELECT epoch FROM proxy_leases WHERE id = 1").fetchone()[0])
     finally:
         conn.close()
@@ -133,7 +142,11 @@ def _check_row(
     if _EVENT_STATE.get(types[-1]) != state:
         found.add(("I3", key))
     implied = [_EVENT_STATE.get(t) for t in types]
-    if any(s is None for s in implied) or any((a, b) not in _EDGES for a, b in itertools.pairwise(implied)):
+    if any(s is None for s in implied) or any(
+        _bad_step(a, b, kind) for (a, b), kind in zip(itertools.pairwise(implied), types[1:], strict=True)
+    ):
+        found.add(("I4", key))
+    if types[0] == "OPERATOR_RESOLVED":
         found.add(("I4", key))
     for _seq, event_type, evidence, sha in evs:
         if event_type == "RESPONSE_OBSERVED" and (
@@ -142,10 +155,45 @@ def _check_row(
             found.add(("I5", key))
         if event_type == "RESTART_IN_DOUBT" and (evidence is not None or sha is not None):
             found.add(("I5", key))
+        if event_type == "OPERATOR_RESOLVED" and sha is not None:
+            found.add(("I5", key))
     if types.count("RESTART_IN_DOUBT") > 1:
         found.add(("I8", key))
     if classified_tx_ids is not None and state in _PENDING and key[1] not in classified_tx_ids:
         found.add(("I7", key))
+
+
+def _bad_step(before: str | None, after: str | None, kind: str) -> bool:
+    """I4 (amended): ``OPERATOR_RESOLVED`` needs ``IN_DOUBT`` before it and is the only event that repeats a state."""
+
+    if kind == "OPERATOR_RESOLVED":
+        return before != "IN_DOUBT"
+    return (before, after) not in _EDGES
+
+
+def _check_resolutions(
+    found: set[Violation],
+    key: tuple[str, str],
+    state: str,
+    evs: list[sqlite3.Row],
+    resolutions: list[sqlite3.Row],
+) -> None:
+    """I13 to I16. Rows that carry a ``compensation_id`` belong to Phase 5 and are not judged."""
+
+    events = [e for e in evs if str(e[1]) == "OPERATOR_RESOLVED"]
+    if resolutions and state != "IN_DOUBT":
+        found.add(("I13", key))
+    for decision, evidence in resolutions:
+        if decision not in RESOLUTION_DECISIONS:
+            found.add(("I14", key))
+        elif decision == "ACCEPTED_UNKNOWN":
+            if evidence is not None:
+                found.add(("I15", key))
+        elif evidence not in _EVIDENCE:
+            found.add(("I15", key))
+    paired = len(resolutions) == len(events) and all(r[1] == e[2] for r, e in zip(resolutions, events, strict=True))
+    if not paired or any(e[3] is not None for e in events):
+        found.add(("I16", key))
 
 
 def assert_valid(db: Path, **kwargs: object) -> None:

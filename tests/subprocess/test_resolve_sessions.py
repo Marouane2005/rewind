@@ -17,7 +17,9 @@ import pytest
 from tests.support import snapshots
 from tests.support.cli import run_cli
 from tests.support.crash import (
+    STORE,
     Receipts,
+    kill_at,
     killed,
     mark_state_fault,
     restart,
@@ -31,6 +33,7 @@ from tests.support.proc import handshake
 from rewind.journal.store import Journal
 
 F = "FORWARDED"
+INTENT, OBSERVED, CANCEL, RESTART = "INTENT_RECORDED", "RESPONSE_OBSERVED", "CANCEL_REQUESTED", "RESTART_IN_DOUBT"
 
 
 @pytest.fixture
@@ -193,4 +196,53 @@ def test_p3_20_and_p3_31_the_commands_resolve_a_call_left_by_a_killed_session(
     assert receipts.tool_calls() == sent_before  # the upstream was never contacted
     later = restart(db, tmp_path / "receipts-cli")
     assert later.returncode == 0 and later.classified == 0 and not later.receipts.tool_calls()
+    assert_valid(db, classified_tx_ids=frozenset())
+
+
+# P3-43 over real killed sessions: (fault, upstream scenario, cancel first, events after restart).
+ORIGINS = {
+    "CP2": (kill_at(f"{STORE}:Journal.record_tool_intent", when="after"), "echo", False, [INTENT, RESTART]),
+    "CP3": (mark_state_fault(F, when="before"), "echo", False, [INTENT, RESTART]),
+    "CP4": (mark_state_fault(F), "hold-call", False, [INTENT, F, RESTART]),
+    "CP5": (
+        kill_at(f"{STORE}:_append_event", when="after", arg_index=3, arg_equals=OBSERVED),
+        "echo",
+        False,
+        [INTENT, F, RESTART],
+    ),
+    "CP8": (mark_state_fault(CANCEL), "hold-call", True, [INTENT, F, CANCEL, RESTART]),
+}
+
+
+@pytest.mark.parametrize("name", list(ORIGINS))
+def test_p3_43_in_doubt_reports_the_origin_of_each_killed_session(name: str, tmp_path: Path) -> None:
+    """P3-43: ``last_event`` and ``cancel_requested`` are right for CP2, CP3, CP4, CP5 and CP8 (real SIGKILL)."""
+
+    fault, scenario, cancel, history = ORIGINS[name]
+    db = tmp_path / "journal.sqlite"
+    assert run_cli("journal", "init", "--db", db).returncode == 0
+    receipts = Receipts(tmp_path / "receipts-a")
+    proc = start_faulted_proxy(db, [fault], receipts=receipts.path, scenario=scenario)
+    try:
+        handshake(proc)
+        tool_call(proc, 7)
+        if cancel:
+            wait_for(lambda: "FORWARDED" in {str(e["event_type"]) for e in snapshots.events(db)})
+            proc.send_json({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}})
+        killed(proc)
+    finally:
+        proc.stop()
+    again = restart(db, tmp_path / "receipts-b")
+    assert again.returncode == 0 and again.classified == 1
+    assert [e["event_type"] for e in snapshots.events(db)] == history
+
+    listed = run_cli("journal", "in-doubt", "--db", db, "--format", "json")
+    assert listed.returncode == 0, listed.stderr
+    (call,) = json.loads(listed.stdout)["calls"]
+    assert call["last_event"]["event_type"] == RESTART
+    assert call["last_event"]["seq"] == len(history)
+    assert call["cancel_requested"] is cancel
+    assert call["resolution_status"] == "UNRESOLVED"
+    text = run_cli("journal", "in-doubt", "--db", db).stdout
+    assert f"cancel_requested: {'true' if cancel else 'false'}" in text
     assert_valid(db, classified_tx_ids=frozenset())

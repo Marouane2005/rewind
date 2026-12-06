@@ -28,6 +28,7 @@ from rewind.errors import (
     LeaseBusyError,
     LeaseError,
     MigrationRequiredError,
+    ResolutionRefusedError,
     StateTransitionError,
 )
 from rewind.journal.integrity import (
@@ -41,6 +42,7 @@ from rewind.journal.invariants import CHECKED as INVARIANTS_CHECKED
 from rewind.journal.invariants import data_violations
 from rewind.journal.inventory import is_terminal_compensation
 from rewind.journal.migrate import MigrationResult, run_migration
+from rewind.journal.resolutions import validate_resolution
 from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.timeutil import utc_now
 from rewind.platform.filesystem import FilesystemReport, validate_database_directory
@@ -379,6 +381,58 @@ class Journal:
                     raise StateTransitionError("a pending row changed state during classification")
                 _append_event(conn, call_id, tx_id, "RESTART_IN_DOUBT", None, None)
         return len(pending)
+
+    def resolve_in_doubt(
+        self,
+        *,
+        call_id: str,
+        tx_id: str,
+        decision: str,
+        evidence: str | None,
+        note: str,
+        supersede: bool = False,
+    ) -> int:
+        """Record an operator's resolution of an ``IN_DOUBT`` call (Phase 3 spec P3-R6). Return its ``resolution_id``.
+
+        One fenced transaction appends one ``operator_resolutions`` row and one ``OPERATOR_RESOLVED`` event with
+        a single timestamp. ``tool_calls`` is never touched, and nothing here contacts or re-sends to an
+        upstream. The arguments are checked before the transaction starts; the call and the existing
+        resolutions are read inside it, so two writers cannot both pass the ``supersede`` check.
+        """
+
+        validate_resolution(decision, evidence, note)
+        with self.write() as conn:
+            row = conn.execute(
+                "SELECT state FROM tool_calls WHERE call_id = ? AND tx_id = ?",
+                (call_id, tx_id),
+            ).fetchone()
+            if row is None:
+                raise ResolutionRefusedError("the call does not exist in this transaction")
+            if row[0] != "IN_DOUBT":
+                raise ResolutionRefusedError(
+                    f"the call is {row[0]}, not IN_DOUBT; only an IN_DOUBT call can be resolved"
+                )
+            existing = conn.execute(
+                "SELECT COUNT(*) FROM operator_resolutions WHERE call_id = ? AND tx_id = ?",
+                (call_id, tx_id),
+            ).fetchone()[0]
+            if existing and not supersede:
+                raise ResolutionRefusedError(
+                    f"the call already has {existing} resolution(s); pass --supersede to record a later one"
+                )
+            created_at = utc_now()
+            inserted = conn.execute(
+                """
+                INSERT INTO operator_resolutions (
+                    call_id, tx_id, compensation_id, decision, evidence, note, created_at
+                ) VALUES (?, ?, NULL, ?, ?, ?, ?)
+                """,
+                (call_id, tx_id, decision, evidence, note, created_at),
+            )
+            resolution_id = inserted.lastrowid
+            assert resolution_id is not None
+            _append_event(conn, call_id, tx_id, "OPERATOR_RESOLVED", evidence, None, created_at=created_at)
+        return int(resolution_id)
 
     def status(self, *, include_invariants: bool = False) -> dict[str, Any]:
         """Report the journal. ``include_invariants`` adds the read-only data-invariant check (UD-12)."""
@@ -773,6 +827,8 @@ def _append_event(
     event_type: str,
     evidence_kind: str | None,
     payload_sha256: str | None,
+    *,
+    created_at: str | None = None,
 ) -> None:
     seq = conn.execute(
         """
@@ -788,7 +844,7 @@ def _append_event(
             call_id, tx_id, seq, event_type, evidence_kind, payload_sha256, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (call_id, tx_id, int(seq), event_type, evidence_kind, payload_sha256, utc_now()),
+        (call_id, tx_id, int(seq), event_type, evidence_kind, payload_sha256, created_at or utc_now()),
     )
 
 

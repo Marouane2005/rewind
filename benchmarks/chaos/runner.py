@@ -178,7 +178,7 @@ class Instance:
         conn = snapshots.ro_connect(self.db)
         try:
             rows = []
-            for call in conn.execute("SELECT call_id, tx_id, jsonrpc_id, state FROM tool_calls"):
+            for call in conn.execute("SELECT call_id, tx_id, jsonrpc_id, state, business_key_trust FROM tool_calls"):
                 events = [
                     str(e[0])
                     for e in conn.execute(
@@ -190,6 +190,7 @@ class Instance:
                     {
                         "jsonrpc_id": str(call["jsonrpc_id"]),
                         "state": str(call["state"]),
+                        "business_key_trust": call["business_key_trust"],
                         "events": events,
                         "key": (str(call["call_id"]), str(call["tx_id"])),
                     }

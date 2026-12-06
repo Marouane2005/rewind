@@ -1,6 +1,6 @@
 # REWIND Phase 3 — Reconciliation: Specification
 
-Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing in this document is implemented yet.
+Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Implemented in steps 2 to 4; the results are in `docs/PHASE_3_ACCEPTANCE.md`.
 Revision: 2026-12-06. Every decision in section 13 is adopted under its Recommendation column by owner instruction 2026-12-06 to complete the remaining phases. The owner has not reviewed any individual item.
 Baseline: `main` at `540d05b` (Phase 2 merged, package version 0.2.0, schema version 2) plus the documentation commit that records its CI results.
 Companion document: `docs/PHASE_3_TEST_PLAN.md` (tests `P3-nn`).

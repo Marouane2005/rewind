@@ -1,6 +1,6 @@
 # REWIND Phase 3 — Acceptance and Test Plan
 
-Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing here is a claim that a test passed. No test exists yet.
+Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing here is a claim that a test passed: the results are in `docs/PHASE_3_ACCEPTANCE.md`.
 Revision: 2026-12-06. Decisions are adopted under their Recommendation column by owner instruction 2026-12-06 to complete the remaining phases. The owner has not reviewed any individual item.
 Specification: `docs/PHASE_3_SPEC.md` (requirements `P3-R<n>`, invariants `I<n>`, constraints `C<n>`, decisions `UD-<n>`).
 Baseline: `main` at `540d05b` plus the documentation commit that records its CI results.

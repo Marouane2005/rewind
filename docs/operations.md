@@ -43,11 +43,75 @@ When the proxy starts on an existing journal it takes the lock, adopts the journ
 
 The proxy prints one line, for example `rewind: restart classification: 2 row(s) set to IN_DOUBT`, with no payloads or arguments. A second start prints `0`. A crash or error inside the classification transaction rolls it back, so the next start classifies the same rows and no row gets more than one `RESTART_IN_DOUBT` event. If the classification write fails (a fencing error, a full disk, corruption), the proxy exits 2 and does not start the upstream.
 
-Classification only relabels. It sends nothing to any upstream, never re-sends a stored request, never retries, and never writes a resolution. REWIND makes no exactly-once claim: a row that was `INTENT_RECORDED` may never have reached the upstream, but the journal cannot tell, so it is `IN_DOUBT` like the rest. Deciding what happened is reconciliation, which is Phase 3. `rewind journal verify`, `rewind report schema` and `rewind journal init` never classify.
+Classification only relabels. It sends nothing to any upstream, never re-sends a stored request, never retries, and never writes a resolution. REWIND makes no exactly-once claim: a row that was `INTENT_RECORDED` may never have reached the upstream, but the journal cannot tell, so it is `IN_DOUBT` like the rest. Deciding what happened is reconciliation, which an operator does afterwards (see [Reconciling an IN_DOUBT call](#reconciling-an-in_doubt-call)). `rewind journal verify`, `rewind report schema`, `rewind journal init`, `journal in-doubt`, `journal resolve` and `report reconciliation` never classify.
 
 A killed proxy does not stop its upstream (UD-19, documented, not changed): the upstream process may still be running after the proxy dies, and a new proxy can take the lease immediately. That is one more reason a restarted row stays `IN_DOUBT` rather than being resolved. Stop an orphaned upstream yourself.
 
-`rewind journal verify` also reads the data invariants that one journal can show on its own and prints `invariants: ok` or `invariants: N violation(s)` followed by one `invariant_violation: I3 call_id=... tx_id=...` line per finding. They are I1 (events numbered 1..n), I2 (first event is `INTENT_RECORDED`), I3 (state matches the last event), I4 (events form a valid path), I5 (evidence fields) and I8 (at most one `RESTART_IN_DOUBT`). The check is report-only (UD-12): it never changes an exit code or a row. Unfinished rows left by a crash are valid input and are not reported.
+`rewind journal verify` also reads the data invariants that one journal can show on its own and prints `invariants: ok` or `invariants: N violation(s)` followed by one `invariant_violation: I3 call_id=... tx_id=...` line per finding. They are I1 (events numbered 1..n), I2 (first event is `INTENT_RECORDED`), I3 (state matches the last event), I4 (events form a valid path), I5 (evidence fields), I8 (at most one `RESTART_IN_DOUBT`) and, from schema version 3, I13 to I16 about operator resolutions (see below). The check is report-only (UD-12): it never changes an exit code or a row. Unfinished rows left by a crash are valid input and are not reported.
+
+## Reconciling an IN_DOUBT call
+
+REWIND never decides what happened to an `IN_DOUBT` call, never re-sends it and never retries it. Reconciliation in this release means one thing: **an operator records what they established elsewhere, with the kind of evidence, and the journal keeps that record next to the call.** A recorded decision does not change the call's state (it stays `IN_DOUBT`), does not contact any upstream and does not mean REWIND verified anything. Every output says `verified_by_rewind: false` and "REWIND has not verified any outcome."
+
+Reconciliation needs schema version 3. `journal in-doubt`, `journal resolve` and `report reconciliation` refuse an older journal with exit 2 and name `rewind journal migrate` (see [migration.md](migration.md)).
+
+1. **List what is unresolved.** `rewind journal in-doubt --db PATH [--include-resolved] [--format text|json|markdown]` prints every `IN_DOUBT` call with its transaction, tool, business key and trust level, the last event, whether a cancellation was requested, and the resolution history. A key with trust `CALL_ID_FALLBACK` identifies the JSON-RPC call only and says nothing about the business operation. Arguments are never printed, only their SHA-256.
+2. **Find out what happened, outside REWIND.** Ask the upstream system, read its own ledger or logs. REWIND offers no probe and no lookup (UD-2).
+3. **Record the decision.** `rewind journal resolve CALL_ID --db PATH --tx TX_ID --decision DECISION [--evidence KIND] --note TEXT`.
+
+   | Decision | `--evidence` | Meaning |
+   | --- | --- | --- |
+   | `CONFIRMED_APPLIED` | required: `EXTERNALLY_RECONCILED` or `RESPONSE_CONFIRMED` | The operator established that the side effect happened |
+   | `CONFIRMED_NOT_APPLIED` | required, same two values | The operator established that it did not happen. This is a record, not permission or a command: REWIND will not re-send the call |
+   | `ACCEPTED_UNKNOWN` | refused | The operator looked and could not establish an outcome. Counted as resolved, never as reconciled |
+
+   The note is required: 1 to 2000 characters, no control characters. Call ids are scoped to a transaction, so `--tx` is required.
+4. **Check the result.** `rewind report reconciliation --db PATH [--format text|json|markdown]` prints the totals (in doubt, unresolved, resolved by decision, superseded rows), a per-transaction table and the full history in `resolution_id` order, with the current resolution marked. `rewind journal verify` checks the new invariants.
+
+Example (the scratch journal has two `IN_DOUBT` calls: `c-restart` after a restart, `c-lost` after a lost upstream):
+
+```console
+$ rewind journal in-doubt --db ./rewind.sqlite
+REWIND in-doubt calls (unresolved only)
+count: 2
+
+call_id=c-restart tx_id=t0
+  tool_name: echo
+  ...
+  last_event: seq=3 RESTART_IN_DOUBT at 2026-12-06T13:06:24Z
+  cancel_requested: false
+  resolutions: 0
+  current_resolution: none
+
+call_id=c-lost tx_id=t1
+  ...
+  last_event: seq=3 TRANSPORT_LOST at 2026-12-06T13:06:24Z
+
+$ rewind journal resolve c-lost --db ./rewind.sqlite --tx t1 \
+    --decision CONFIRMED_NOT_APPLIED --evidence EXTERNALLY_RECONCILED \
+    --note "checked the upstream ledger by hand, no such entry"
+resolved call_id=c-lost tx_id=t1 decision=CONFIRMED_NOT_APPLIED evidence=EXTERNALLY_RECONCILED resolution_id=1
+
+$ rewind journal resolve c-lost --db ./rewind.sqlite --tx t1 \
+    --decision CONFIRMED_APPLIED --evidence EXTERNALLY_RECONCILED --note "second look"
+rewind: the call already has 1 resolution(s); pass --supersede to record a later one
+
+$ rewind journal in-doubt --db ./rewind.sqlite
+REWIND in-doubt calls (unresolved only)
+count: 1
+```
+
+The output above was produced by the commands shown, on a scratch journal (elided lines are marked `...`). The `lease_epoch` in the reports rises with every command because every open takes the lease.
+
+What to know:
+
+- **Supersession.** A wrong decision is never edited or deleted (the triggers reject it). Record a later decision with `--supersede`: it is a new row and a new `OPERATOR_RESOLVED` event, both kept. Reports use the highest `resolution_id` as the current decision and keep every earlier one visible. Without `--supersede`, a second decision is refused and nothing is written.
+- **What is refused (exit 2, one `rewind:` line, nothing written).** An unknown call, or a call that exists only under another `--tx`; a call that is not `IN_DOUBT`; a missing or wrong `--evidence`; a bad note; a second decision without `--supersede`; a damaged journal (`resolve` runs `PRAGMA quick_check` before it writes, UD-26); a lost lease or a fencing error.
+- **One transaction.** The resolution row and its event commit together through the fenced write path, or not at all.
+- **Nothing is re-sent.** No command in this release replays, retries or compensates a call. `CONFIRMED_NOT_APPLIED` is evidence for a person to act on elsewhere. Restart classification ignores resolved calls and does not reclassify them.
+- **Epoch.** `in-doubt`, `resolve` and `report reconciliation` are opens like every other command: each raises the fencing epoch by one (UD-13, read-only inspection is still deferred). A running proxy holds the lock, so these commands fail at once with a busy-lock error (exit 2) while one runs. Stop the proxy first.
+- **Control characters.** Notes, tool names and keys are escaped in every output (`\xNN`, `\uNNNN`), including zero-width and bidirectional marks, so a stored value cannot rewrite the terminal or the Markdown table.
+- **Invariants.** `journal verify` reports I13 (a resolution row only on an `IN_DOUBT` call), I14 (decision in the vocabulary), I15 (evidence rule) and I16 (each row has exactly one matching `OPERATOR_RESOLVED` event, and the reverse), and I3 and I4 now accept `OPERATOR_RESOLVED` after `IN_DOUBT`. It is report-only: it changes no exit code.
 
 ## Epoch
 
@@ -91,16 +155,16 @@ A pending call that never receives a durable `RESPONSE_OBSERVED` is not complete
 
 ## Upgrades and migration
 
-A new journal is created at schema version 2. Version 1 (Phase 1) is the only older version. `rewind proxy` and `rewind journal init` refuse it with `MigrationRequiredError`. A newer version fails closed with `UnsupportedSchemaVersionError` and is never modified. Migration is the explicit, forward-only command `rewind journal migrate --db PATH`.
+A new journal is created at schema version 3. Versions 1 (Phase 1) and 2 (Phase 2) are older. `rewind proxy`, `rewind journal init` and the reconciliation commands refuse them with `MigrationRequiredError`. A newer version fails closed with `UnsupportedSchemaVersionError` and is never modified. Migration is the explicit, forward-only command `rewind journal migrate --db PATH`.
 
 Procedure (details and failure table in [migration.md](migration.md)):
 
 1. Stop every process that uses the journal. A held lock makes `migrate` fail at once with exit 2.
 2. Leave room next to the database for a full copy.
-3. Run `rewind journal migrate --db PATH`. It takes the lock, writes and verifies the mandatory backup `<db>.v1-backup-<UTC>-e<epoch>` (mode `0600`, refused if the name exists, never replaced), migrates in one transaction, verifies the result as version 2, and prints the new version, the epoch and the backup path.
+3. Run `rewind journal migrate --db PATH`. It takes the lock, writes and verifies one mandatory backup of the source version, `<db>.v<source>-backup-<UTC>-e<epoch>` (mode `0600`, refused if the name exists, never replaced), migrates to version 3 in one transaction (also from version 1), verifies the result and prints the new version, the epoch and the backup path.
 4. Keep the backup until the new journal has been checked. REWIND never reads or deletes it.
 
-Any failure rolls back and leaves a verified version 1 journal with its old epoch. A journal that already is version 2 is only adopted (epoch + 1): no DDL, no backup. There is no downgrade: a Phase 1 build reports a version 2 journal as damaged. Restore the backup to go back; later records are not in it.
+Any failure rolls back and leaves a verified journal at its source version with its old epoch. A journal that already is version 3 is only adopted (epoch + 1): no DDL, no backup. There is no downgrade: a Phase 2 build refuses a version 3 journal and a Phase 1 build reports it as damaged, and neither modifies it. Restore the backup to go back; later records, including operator resolutions, are not in it.
 
 ## State transitions
 
@@ -110,7 +174,7 @@ The proxy records `FORWARDED` before it will record `RESPONSE_OBSERVED` for that
 
 ## Cancellation
 
-`notifications/cancelled` is always forwarded upstream. When it names a pending `tools/call`, the row moves to `CANCEL_REQUESTED`. If the upstream replies anyway, that reply is not recorded as `RESPONSE_OBSERVED`: the client receives `-32603` / `EVIDENCE_NOT_RECORDED` and the row moves to `IN_DOUBT`, because a cancelled call is not treated as a confirmed completion.
+`notifications/cancelled` is always forwarded upstream. When it names a pending `tools/call`, the row moves to `CANCEL_REQUESTED`. If the upstream replies anyway, that reply is not recorded as `RESPONSE_OBSERVED`: the client receives `-32603` / `EVIDENCE_NOT_RECORDED` and the row moves to `IN_DOUBT`, because a cancelled call is not treated as a confirmed completion (UD-15, kept in this release). The upstream's late response is withheld and not stored, so the operator has to establish the outcome elsewhere. `journal in-doubt` shows `cancel_requested: true` for such a call, and the last event is `TRANSPORT_LOST` or `RESTART_IN_DOUBT` after the `CANCEL_REQUESTED` event. A cancellation does not prove the side effect was cancelled.
 
 ## Evidence write failures
 

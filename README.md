@@ -235,7 +235,7 @@ python -m mypy
 python -m pytest
 ```
 
-The test suite is offline. It starts real subprocesses for the crash tests and takes about a minute and a half. The P2-50 test builds a small C library and skips without a C compiler. On Linux, `test_d11_live_overmount_rejects_hidden_descendant` needs unprivileged user namespaces and skips without them. See [docs/developer.md](docs/developer.md).
+The test suite is offline. It starts real subprocesses for the crash tests and takes about six minutes on the Linux development machine (5 min 50 s in the last full run), most of it real-subprocess tests of the benchmark. The P2-50 test builds a small C library and skips without a C compiler. On Linux, `test_d11_live_overmount_rejects_hidden_descendant` needs unprivileged user namespaces and skips without them. See [docs/developer.md](docs/developer.md).
 
 ## Contributing
 

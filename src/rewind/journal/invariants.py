@@ -1,8 +1,8 @@
 """Data invariants a single journal can show on its own (spec 6.1, UD-12: report only).
 
 Covered: I1 (events 1..n, no gap), I2 (seq 1 is INTENT_RECORDED), I3 (state matches the last event),
-I4 (events form a path in the state machine), I5 (evidence fields), I8 (at most one RESTART_IN_DOUBT).
-Not covered here: I6 and I9 need an earlier observation, I7 holds only after a classification, and I10
+I4 (events form a path in the state machine), I5 (evidence fields), I8 (at most one RESTART_IN_DOUBT),
+and, since schema version 3, I13 to I16 (operator resolutions, Phase 3 spec section 7). Not covered here: I6 and I9 need an earlier observation, I7 holds only after a classification, and I10
 is the structural verification that already refuses the open.
 
 The check only reads. It never changes a row and its findings never change an exit code.
@@ -21,6 +21,7 @@ EVENT_STATE = {
     "CANCEL_REQUESTED": "CANCEL_REQUESTED",
     "TRANSPORT_LOST": "IN_DOUBT",
     "RESTART_IN_DOUBT": "IN_DOUBT",
+    "OPERATOR_RESOLVED": "IN_DOUBT",
 }
 _PENDING = ("INTENT_RECORDED", "FORWARDED", "CANCEL_REQUESTED")
 _EDGES = {
@@ -30,7 +31,9 @@ _EDGES = {
     ("FORWARDED", "CANCEL_REQUESTED"),
     *((state, "IN_DOUBT") for state in _PENDING),
 }
-CHECKED = ("I1", "I2", "I3", "I4", "I5", "I8")
+CHECKED = ("I1", "I2", "I3", "I4", "I5", "I8", "I13", "I14", "I15", "I16")
+_DECISIONS = ("CONFIRMED_APPLIED", "CONFIRMED_NOT_APPLIED", "ACCEPTED_UNKNOWN")
+_EVIDENCE = ("EXTERNALLY_RECONCILED", "RESPONSE_CONFIRMED")
 
 Violation = tuple[str, str, str]  # (invariant id, call_id, tx_id)
 
@@ -45,6 +48,12 @@ def data_violations(conn: sqlite3.Connection) -> list[Violation]:
             (call_id, tx_id),
         ).fetchall()
         _check_row(found, str(call_id), str(tx_id), str(state), events)
+        resolutions = conn.execute(
+            "SELECT decision, evidence FROM operator_resolutions "
+            "WHERE call_id = ? AND tx_id = ? AND compensation_id IS NULL ORDER BY resolution_id",
+            (call_id, tx_id),
+        ).fetchall()
+        _check_resolutions(found, str(call_id), str(tx_id), str(state), events, resolutions)
     return sorted(found)
 
 
@@ -63,7 +72,11 @@ def _check_row(found: set[Violation], call_id: str, tx_id: str, state: str, even
     if EVENT_STATE.get(types[-1]) != state:
         add("I3")
     implied = [EVENT_STATE.get(t) for t in types]
-    if any(s is None for s in implied) or any((a, b) not in _EDGES for a, b in itertools.pairwise(implied)):
+    if (
+        any(s is None for s in implied)
+        or any(_bad_step(a, b, kind) for (a, b), kind in zip(itertools.pairwise(implied), types[1:], strict=True))
+        or types[0] == "OPERATOR_RESOLVED"
+    ):
         add("I4")
     for _seq, event_type, evidence, digest in events:
         if event_type == "RESPONSE_OBSERVED" and (
@@ -72,5 +85,41 @@ def _check_row(found: set[Violation], call_id: str, tx_id: str, state: str, even
             add("I5")
         if event_type == "RESTART_IN_DOUBT" and (evidence is not None or digest is not None):
             add("I5")
+        if event_type == "OPERATOR_RESOLVED" and digest is not None:
+            add("I5")
     if types.count("RESTART_IN_DOUBT") > 1:
         add("I8")
+
+
+def _bad_step(before: str | None, after: str | None, kind: str) -> bool:
+    """I4 (amended): ``OPERATOR_RESOLVED`` needs ``IN_DOUBT`` before it and is the only event that repeats a state."""
+
+    if kind == "OPERATOR_RESOLVED":
+        return before != "IN_DOUBT"
+    return (before, after) not in _EDGES
+
+
+def _check_resolutions(
+    found: set[Violation], call_id: str, tx_id: str, state: str, events: list[Any], resolutions: list[Any]
+) -> None:
+    """I13 to I16. Rows that carry a ``compensation_id`` belong to Phase 5 and are not judged."""
+
+    def add(invariant: str) -> None:
+        found.add((invariant, call_id, tx_id))
+
+    resolved_events = [e for e in events if str(e[1]) == "OPERATOR_RESOLVED"]
+    if resolutions and state != "IN_DOUBT":
+        add("I13")
+    for decision, evidence in resolutions:
+        if decision not in _DECISIONS:
+            add("I14")
+        elif decision == "ACCEPTED_UNKNOWN":
+            if evidence is not None:
+                add("I15")
+        elif evidence not in _EVIDENCE:
+            add("I15")
+    paired = len(resolutions) == len(resolved_events) and all(
+        r[1] == e[2] for r, e in zip(resolutions, resolved_events, strict=True)
+    )
+    if not paired or any(e[3] is not None for e in resolved_events):
+        add("I16")

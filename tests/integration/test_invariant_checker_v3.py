@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from tests.support import snapshots
-from tests.support.in_doubt import CALLS, build_in_doubt_journal
+from tests.support.in_doubt import build_resolved_journal
 from tests.support.invariants import InvariantViolation, assert_valid, violations
 
 BAD = ("bad", "t1")
@@ -29,17 +29,7 @@ Plant = Callable[[sqlite3.Connection], None]
 @pytest.fixture(scope="module")
 def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     db = tmp_path_factory.mktemp("h3plus") / "journal.sqlite"
-    journal = build_in_doubt_journal(db)
-    # A healthy history: a resolution and a superseding one on the TRANSPORT_LOST call, one on the restart call.
-    for call, supersede, decision, evidence in (
-        (CALLS["lost"], False, "CONFIRMED_APPLIED", "EXTERNALLY_RECONCILED"),
-        (CALLS["lost"], True, "ACCEPTED_UNKNOWN", None),
-        (CALLS["restart"], False, "CONFIRMED_NOT_APPLIED", "RESPONSE_CONFIRMED"),
-    ):
-        journal.resolve_in_doubt(
-            call_id=call[0], tx_id=call[1], decision=decision, evidence=evidence, note="n", supersede=supersede
-        )
-    journal.close()
+    build_resolved_journal(db)
     return db
 
 

@@ -87,3 +87,19 @@ def build_in_doubt_journal(db: Path) -> Journal:
         only_from="FORWARDED",
     )
     return journal
+
+
+def build_resolved_journal(db: Path) -> None:
+    """The H8 journal plus a healthy resolution history: a resolution and a superseding one on the
+    ``TRANSPORT_LOST`` call, one resolution on the restart call. The journal is closed on return."""
+
+    journal = build_in_doubt_journal(db)
+    for call, supersede, decision, evidence in (
+        (CALLS["lost"], False, "CONFIRMED_APPLIED", "EXTERNALLY_RECONCILED"),
+        (CALLS["lost"], True, "ACCEPTED_UNKNOWN", None),
+        (CALLS["restart"], False, "CONFIRMED_NOT_APPLIED", "RESPONSE_CONFIRMED"),
+    ):
+        journal.resolve_in_doubt(
+            call_id=call[0], tx_id=call[1], decision=decision, evidence=evidence, note="n", supersede=supersede
+        )
+    journal.close()

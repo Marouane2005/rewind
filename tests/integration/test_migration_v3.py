@@ -328,8 +328,7 @@ def test_p3_15_resolution_rows_in_a_v2_journal_survive_migration_byte_for_byte(v
     assert run_cli("journal", "migrate", "--db", db).returncode == 0
     assert snapshots.preserved_digests(db) == before
     assert _rows(db) == rows_before
-    # The checker reports exactly what those rows break. `rewind journal verify` prints the same
-    # findings from step 3 on (P3-57); here only the test-side checker is exercised.
+    # The checker reports exactly what those rows break, and `rewind journal verify` prints the same findings.
     found = {inv for inv, _key in violations(db)}
     assert found == {"I13", "I14", "I15", "I16"}
     per_call = {key[0]: {inv for inv, k in violations(db) if k == key} for key in {k for _i, k in violations(db)}}
@@ -337,6 +336,8 @@ def test_p3_15_resolution_rows_in_a_v2_journal_survive_migration_byte_for_byte(v
         assert expected <= per_call[call_id]
     verified = run_cli("journal", "verify", "--db", db)
     assert verified.returncode == 0, verified.stderr  # findings never change the exit code (UD-12)
+    printed = set(re.findall(r"^invariant_violation: (I\d+) call_id=(\S+) tx_id=(\S+)$", verified.stdout, re.MULTILINE))
+    assert printed == {(inv, key[0], key[1]) for inv, key in violations(db)}
 
 
 def _rows(db: Path) -> list[dict[str, Any]]:

@@ -1,13 +1,14 @@
 """Resolution after real killed sessions: P3-20 (real CP4 row), P3-31 (nothing is sent), P3-32 (restart classification).
 
 The ``IN_DOUBT`` row comes from a proxy killed with SIGKILL after it forwarded a call (CP4) and from the next
-proxy start that classifies it. The ``resolve`` command is built in step 3, so the resolution is written through
-``Journal.resolve_in_doubt``.
+proxy start that classifies it. The resolution is written through ``Journal.resolve_in_doubt`` in most tests and
+through the real ``journal in-doubt`` and ``journal resolve`` commands in the last one.
 """
 
 from __future__ import annotations
 
 import inspect
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -158,3 +159,38 @@ def test_p3_32_restart_classification_ignores_resolved_calls(cp4: tuple[Path, Re
     restart_events = [e for e in snapshots.events(db) if e["event_type"] == "RESTART_IN_DOUBT"]
     assert sorted(e["call_id"] for e in restart_events) == sorted({e["call_id"] for e in restart_events})  # one each
     assert_valid(db, prior_events=events_before, classified_tx_ids=frozenset())
+
+
+def test_p3_20_and_p3_31_the_commands_resolve_a_call_left_by_a_killed_session(
+    cp4: tuple[Path, Receipts], tmp_path: Path
+) -> None:
+    """The same row as P3-20, now through ``in-doubt`` and ``resolve`` as real subprocesses."""
+
+    db, receipts = cp4
+    sent_before = receipts.tool_calls()
+    call_id, tx_id = _only_call(db)
+    listed = run_cli("journal", "in-doubt", "--db", db, "--format", "json")
+    assert listed.returncode == 0, listed.stderr
+    (call,) = json.loads(listed.stdout)["calls"]
+    assert (call["call_id"], call["tx_id"]) == (call_id, tx_id)
+    assert call["last_event"]["event_type"] == "RESTART_IN_DOUBT" and call["last_event"]["seq"] == 3
+    assert call["cancel_requested"] is False and call["resolution_status"] == "UNRESOLVED"
+
+    resolved = run_cli(
+        "journal", "resolve", call_id, "--db", db, "--tx", tx_id, "--decision", "CONFIRMED_NOT_APPLIED",
+        "--evidence", "EXTERNALLY_RECONCILED", "--note", "checked the upstream ledger by hand",
+    )  # fmt: skip
+    assert resolved.returncode == 0, resolved.stderr
+    assert resolved.stdout == (
+        f"resolved call_id={call_id} tx_id={tx_id} decision=CONFIRMED_NOT_APPLIED "
+        "evidence=EXTERNALLY_RECONCILED resolution_id=1\n"
+    )
+    assert [e["event_type"] for e in snapshots.events(db)][-1] == "OPERATOR_RESOLVED"
+    after = json.loads(run_cli("journal", "in-doubt", "--db", db, "--format", "json").stdout)
+    assert after["calls"] == []  # resolved calls leave the default list
+    report = json.loads(run_cli("report", "reconciliation", "--db", db, "--format", "json").stdout)
+    assert (report["in_doubt_total"], report["unresolved"], report["resolved"]) == (1, 0, 1)
+    assert receipts.tool_calls() == sent_before  # the upstream was never contacted
+    later = restart(db, tmp_path / "receipts-cli")
+    assert later.returncode == 0 and later.classified == 0 and not later.receipts.tool_calls()
+    assert_valid(db, classified_tx_ids=frozenset())

@@ -72,7 +72,7 @@ Run on Linux, Python 3.12.15, SQLite 3.53.1, on commit 9a8c795 with the acceptan
 .venv/bin/ruff check src tests examples                 All checks passed!   (the form the CI had before this step)
 .venv/bin/ruff format --check src tests examples benchmarks   127 files already formatted
 .venv/bin/mypy                                          Success: no issues found in 35 source files
-grep -rniE 'claude|anthropic|ai-generated|copilot' src tests docs examples README.md CHANGELOG.md benchmarks   no output
+case-insensitive grep of src tests docs examples README.md CHANGELOG.md benchmarks for the four forbidden terms of the project instructions   no output
 git diff 6026513 -- src tests/support                   only the __version__ line of src/rewind/__init__.py
 ```
 

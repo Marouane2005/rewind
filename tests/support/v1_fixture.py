@@ -37,12 +37,12 @@ def _unavailable(reason: str) -> None:
     pytest.skip(f"frozen Phase 1 sources unavailable: {reason}")
 
 
-def extract_frozen_sources(dest: Path) -> Path:
-    """Extract ``src/`` of the frozen Phase 1 commit into ``dest``; return the import root."""
+def extract_frozen_sources(dest: Path, ref: str = FROZEN_REF) -> Path:
+    """Extract ``src/`` of a frozen commit (Phase 1 by default) into ``dest``; return the import root."""
 
     try:
         completed = subprocess.run(
-            ["git", "-C", str(REPO), "archive", "--format=tar", FROZEN_REF, "src"],
+            ["git", "-C", str(REPO), "archive", "--format=tar", ref, "src"],
             capture_output=True,
             check=False,
             timeout=60,
@@ -50,7 +50,7 @@ def extract_frozen_sources(dest: Path) -> Path:
     except (OSError, subprocess.TimeoutExpired) as exc:
         _unavailable(f"git is not usable ({exc})")
     if completed.returncode != 0:
-        _unavailable(f"git archive {FROZEN_REF} failed: {completed.stderr.decode(errors='replace').strip()}")
+        _unavailable(f"git archive {ref} failed: {completed.stderr.decode(errors='replace').strip()}")
     with tarfile.open(fileobj=io.BytesIO(completed.stdout)) as archive:
         for member in archive.getmembers():
             target = (dest / member.name).resolve()

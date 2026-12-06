@@ -1,0 +1,89 @@
+"""H8: ``IN_DOUBT`` fixture builder (Journal API part).
+
+Builds one journal with a call in every state a resolution can meet. The ``IN_DOUBT`` origins reachable
+without a live proxy are ``TRANSPORT_LOST`` and ``RESTART_IN_DOUBT``; the origins that need a killed
+proxy (CP2 to CP5, CP8) are built from real killed sessions in ``tests/subprocess/test_resolve_sessions.py``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from rewind.journal.store import Journal
+
+SHA = "a" * 64
+TX = "t1"
+RESTART_TX = "t0"
+# name -> (call_id, tx_id)
+CALLS = {
+    "restart": ("c-restart", RESTART_TX),
+    "lost": ("c-lost", TX),
+    "intent": ("c-intent", TX),
+    "forwarded": ("c-forwarded", TX),
+    "cancel": ("c-cancel", TX),
+    "response": ("c-response", TX),
+}
+
+
+def _intent(journal: Journal, call_id: str, tx_id: str) -> None:
+    journal.record_tool_intent(
+        call_id=call_id,
+        tx_id=tx_id,
+        jsonrpc_id=call_id,
+        tool_name="echo",
+        business_key=f"k-{call_id}",
+        business_key_trust="CALL_ID_FALLBACK",
+        arguments_sha256=SHA,
+    )
+
+
+def _forward(journal: Journal, call_id: str, tx_id: str) -> None:
+    journal.mark_tool_state(
+        call_id=call_id, tx_id=tx_id, state="FORWARDED", event_type="FORWARDED", only_from="INTENT_RECORDED"
+    )
+
+
+def build_in_doubt_journal(db: Path) -> Journal:
+    """Create the journal at ``db`` and return it open, holding the lease."""
+
+    first = Journal.open(db)
+    first.record_proxy_session(session_id="s0", tx_id=RESTART_TX)
+    _intent(first, "c-restart", RESTART_TX)
+    _forward(first, "c-restart", RESTART_TX)
+    first.close()
+    journal = Journal.open(db)
+    assert journal.classify_orphans() == 1  # the previous holder's FORWARDED call: RESTART_IN_DOUBT
+    journal.record_proxy_session(session_id="s1", tx_id=TX)
+    _intent(journal, "c-lost", TX)
+    _forward(journal, "c-lost", TX)
+    journal.mark_tool_state(
+        call_id="c-lost",
+        tx_id=TX,
+        state="IN_DOUBT",
+        event_type="TRANSPORT_LOST",
+        evidence_kind="TRANSPORT_LOST",
+        only_from="FORWARDED",
+    )
+    _intent(journal, "c-intent", TX)
+    _intent(journal, "c-forwarded", TX)
+    _forward(journal, "c-forwarded", TX)
+    _intent(journal, "c-cancel", TX)
+    journal.mark_tool_state(
+        call_id="c-cancel",
+        tx_id=TX,
+        state="CANCEL_REQUESTED",
+        event_type="CANCEL_REQUESTED",
+        only_from="INTENT_RECORDED",
+    )
+    _intent(journal, "c-response", TX)
+    _forward(journal, "c-response", TX)
+    journal.mark_tool_state(
+        call_id="c-response",
+        tx_id=TX,
+        state="RESPONSE_OBSERVED",
+        event_type="RESPONSE_OBSERVED",
+        evidence_kind="RESPONSE_CONFIRMED",
+        payload_sha256=SHA,
+        only_from="FORWARDED",
+    )
+    return journal

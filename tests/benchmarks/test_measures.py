@@ -169,6 +169,7 @@ def test_p4_06_outcome_digest_ignores_volatile_fields_and_sees_real_changes() ->
     base = [_instance()]
     reference = metrics.outcome_digest(base)
     volatile = copy.deepcopy(base)
+    volatile[0]["steps"]["orphan_terminated"] = 3  # whether an orphan upstream was still alive is timing-dependent
     volatile[0]["latency_ms"] = 9999.0
     volatile[0]["detail"] = "/tmp/other/path"
     volatile[0]["volatile"] = {

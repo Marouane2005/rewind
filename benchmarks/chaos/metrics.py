@@ -237,7 +237,7 @@ STABLE_KEYS = ("id", "family", "template", "round", "params", "measures", "rows"
 VOLATILE_KEYS = frozenset(
     (
         "latency_ms", "pid", "pids", "path", "paths", "call_id", "call_ids", "tx_id", "tx_ids",
-        "epoch", "started_utc", "duration_s", "volatile",
+        "epoch", "started_utc", "duration_s", "volatile", "orphan_terminated",
     )
 )  # fmt: skip
 

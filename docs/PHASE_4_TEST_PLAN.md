@@ -1,6 +1,6 @@
 # REWIND Phase 4 — Acceptance and Test Plan
 
-Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing here is a claim that a test passed or that a benchmark ran: step 1 ran no new test and no benchmark. Results will be in `docs/PHASE_4_ACCEPTANCE.md`.
+Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing here is a claim that a test passed or that a benchmark ran. Results are in `docs/PHASE_4_ACCEPTANCE.md`.
 Revision: 2026-12-06. Decisions are adopted under their Recommendation column by owner instruction 2026-12-06 to complete the remaining phases. The owner has not reviewed any individual item.
 Specification: `docs/PHASE_4_SPEC.md` (requirements `P4-R<n>`, decisions `UD-<n>`, constraints `C<n>`).
 Baseline: `main` at `6026513`.

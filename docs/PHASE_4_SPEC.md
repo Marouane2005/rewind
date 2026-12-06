@@ -1,6 +1,6 @@
 # REWIND Phase 4 — Deterministic Chaos Benchmark: Specification
 
-Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Implemented in steps 2 and 3; step 2 (harness, scenarios, determinism tests) is done, step 3 (report, CI-sized run, release) is not. This document records no benchmark result.
+Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Implemented in steps 2 and 3, both done. This document records no benchmark result; the one full run is in `docs/PHASE_4_ACCEPTANCE.md`.
 Revision: 2026-12-06. Every decision in section 12 is adopted under its Recommendation column by owner instruction 2026-12-06 to complete the remaining phases. The owner has not reviewed any individual item.
 Baseline: `main` at `6026513` (Phase 3 merged, package version 0.3.0, schema version 3).
 Companion document: `docs/PHASE_4_TEST_PLAN.md` (tests `P4-nn`).
@@ -263,7 +263,7 @@ Every step ends with `pytest -q -rs`, `ruff check src tests examples` (and `ruff
 
 1. **Step 1 (this step): documentation only.** This specification and the test plan. No `src/` or `tests/` change, no benchmark run.
 2. **Step 2: harness, scenarios, determinism.** Tests first: P4-01 to P4-07 (schedule and determinism), P4-10 to P4-13 (harness), P4-20 to P4-28 (families), P4-30 to P4-35 (measures and their self-tests), P4-73 (no re-send guard). Files: `benchmarks/__init__.py`, `benchmarks/chaos/{__init__,__main__,schedule,scenarios,runner,metrics,upstream}.py`, tests under `tests/benchmarks/`. The report writer is a stub that returns the data structure.
-3. **Step 3: report, CI-sized test, docs, release.** Tests first: P4-40 to P4-45 (report), P4-50 to P4-52 (CLI), P4-60 and P4-61 (CI-sized run), P4-70 to P4-72 (packaging and release guards). Files: `benchmarks/chaos/report.py`, `benchmarks/reports/README.md`, `docs/benchmark.md`, `README.md`, `CHANGELOG.md` (0.4.0), `docs/traceability.md`, `docs/developer.md`, `.github/workflows/ci.yml` (ruff path), version 0.4.0 in `pyproject.toml` and `rewind.__version__`, and `docs/PHASE_4_ACCEPTANCE.md` with the numbers of a full run that is actually executed, each labelled with OS, Python, SQLite and commit. Anything not run is written as not run.
+3. **Step 3 (done): report, CI-sized test, docs, release.** Tests first: P4-40 to P4-45 (report), P4-50 to P4-52 (CLI), P4-60 and P4-61 (CI-sized run), P4-70 to P4-72 (packaging and release guards). Files: `benchmarks/chaos/report.py`, `benchmarks/reports/README.md`, `docs/benchmark.md`, `README.md`, `CHANGELOG.md` (0.4.0), `docs/traceability.md`, `docs/developer.md`, `.github/workflows/ci.yml` (ruff path), version 0.4.0 in `pyproject.toml` and `rewind.__version__`, and `docs/PHASE_4_ACCEPTANCE.md` with the numbers of a full run that is actually executed, each labelled with OS, Python, SQLite and commit. Anything not run is written as not run.
 
 ### 13.1 Step 2 implementation notes (what the code does where the text above left room)
 
@@ -274,6 +274,18 @@ Every step ends with `pytest -q -rs`, `ruff check src tests examples` (and `ruff
 - Templates whose outcome is an allowed set (`kill.sql`, `malformed.*`, `io.*`) report `in_doubt_expected: null`; the allowed-set check is part of `outcome_match`. Every other template states an exact count.
 - Every proxy session gets `--shutdown-grace-ms 300` so a held call is abandoned quickly. That is a proxy option, not an input to any verdict.
 - `__main__.py` is a stub in step 2: `--list` and a raw run that writes the outcome data. The report, markdown, provenance and the CLI tests are step 3.
+
+### 13.2 Step 3 implementation notes (what the code does where the text above left room)
+
+- Report: `benchmarks/chaos/report.py` builds one data structure and renders both files from it. Additions to the shape of section 8: `provenance.commit_reason` (present only when `commit` is `null`), `violations` and `harness_errors` (instance id and first detail), `informational.latency_ms_by_family`, and `totals.dser_by_key_trust` with an `unattributed_duplicate_side_effects` count for duplicates that cannot be assigned to one trust group. The `volatile` block (pids, temporary paths) is dropped from report instances.
+- Denominators (P4-R14): `intents_sent` is the number of `tools/call` requests the harness sent (one client reply entry each), `rows` the journal rows read at the end, `upstream_calls_after_fault` the receipts present before the first restart. The strong DSER group (`UPSTREAM_ISSUED_ID`, `CONTRACT_DERIVED_KEY`, `CLIENT_SUPPLIED_KEY`) is printed with its call count and `not measured`, never as zero duplicates. To group by trust after the temporary journal is gone, each instance row now carries `business_key_trust` (a read-only `SELECT` in the runner; the outcome digest values changed, determinism did not).
+- `git rev-parse HEAD` and `git status --porcelain` are taken before the run starts; `dirty` is true for any change or non-ignored untracked file. `rewind journal verify` and all else are unchanged. A report is committable (`committable_problems`) only if valid, `dirty` is `false` and its commit is in the history.
+- `__main__` exposes `main(argv, scenarios=...)`; the `scenarios` table is the test-only input that forces a violation or a stall (P4-51). The command recorded in provenance is `python -m benchmarks.chaos` plus the arguments, not the interpreter path.
+- Existing tests: the release bump to 0.4.0 breaks two assertions in `tests/unit/test_release_docs.py` that pinned `0.3.0`. They were changed to `0.4.0` (one test renamed), and P4-14 now allows exactly that one modified file; no other existing test was edited. The plan text "new files only" is therefore amended by this note. `tests/benchmarks/test_main_stub.py` (a step 2 file) was removed because `test_cli.py` supersedes it.
+- P4-70: the wheel part skips with a reason when the `build` package is missing or the wheel cannot be built offline. It was not run in the local environment (no `build`); the CI wheel smoke test is the check for it.
+- P4-45 and the "numbers only from a committed report" part of P4-72 skip with a stated reason while no report is committed.
+- CI: `ruff check` and `ruff format --check` in `.github/workflows/ci.yml` now include `benchmarks`; mypy stays on `src` (UD-42). The CI-sized test (`ci` set, seed 4, 12 instances) runs in the normal test job on every platform.
+- Docs: Phase 3 is described as merged (pull request #5) in the README and the changelog; `docs/PHASE_3_ACCEPTANCE.md` keeps its text and gains a status note.
 
 ## Appendix A. Requirement-to-test index
 

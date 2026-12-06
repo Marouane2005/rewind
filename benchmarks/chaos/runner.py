@@ -69,9 +69,21 @@ def exit_class(code: int | None) -> str:
     return "killed" if code == -signal.SIGKILL else "error"
 
 
-def _ps(pid: int, field: str) -> str:
-    done = subprocess.run(["ps", "-o", f"{field}=", "-p", str(pid)], capture_output=True, text=True, check=False)
+def _ps(pid: int, field: str, *, wide: bool = False) -> str:
+    command = ["ps", "-ww", "-o", f"{field}=", "-p", str(pid)] if wide else ["ps", "-o", f"{field}=", "-p", str(pid)]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
     return done.stdout.strip()
+
+
+def _command_line(pid: int) -> str:
+    """The full command line, never cut to a display width (``ps`` honours ``COLUMNS``, so ``-ww`` is required)."""
+
+    if sys.platform.startswith("linux"):
+        try:
+            return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            return ""
+    return _ps(pid, "command", wide=True)
 
 
 def process_running(pid: int) -> bool:
@@ -83,7 +95,7 @@ def process_running(pid: int) -> bool:
 def _upstream_pid(pid: int) -> bool:
     """True only if ``pid`` is a running benchmark upstream: a recycled pid is never signalled."""
 
-    return process_running(pid) and UPSTREAM.name in _ps(pid, "command")
+    return process_running(pid) and UPSTREAM.name in _command_line(pid)
 
 
 class Instance:

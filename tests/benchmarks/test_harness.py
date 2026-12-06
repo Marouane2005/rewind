@@ -108,7 +108,12 @@ def _alive(pid: int) -> bool:
     return runner.process_running(pid)
 
 
-def test_p4_12_a_killed_proxy_leaves_an_orphan_upstream_that_is_terminated_and_recorded(tmp_path: Path) -> None:
+@pytest.mark.parametrize("columns", [None, "40"], ids=["default-width", "narrow-ps-width"])
+def test_p4_12_a_killed_proxy_leaves_an_orphan_upstream_that_is_terminated_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, columns: str | None
+) -> None:
+    if columns is not None:
+        monkeypatch.setenv("COLUMNS", columns)  # ps cuts a long command line to this width unless asked not to
     pids: list[int] = []
 
     def scenario(ctx: runner.Instance) -> runner.Phase:

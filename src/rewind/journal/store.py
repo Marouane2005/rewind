@@ -563,8 +563,8 @@ class Journal:
             report["invariants"] = {
                 "checked": list(INVARIANTS_CHECKED),
                 "violations": [
-                    {"invariant": inv, "call_id": call_id, "tx_id": tx_id}
-                    for inv, call_id, tx_id in data_violations(conn)
+                    {"invariant": inv, "call_id": call_id, "tx_id": tx_id, "compensation_id": comp or None}
+                    for inv, call_id, tx_id, comp in data_violations(conn, schema_version=self.schema_version)
                 ],
             }
         return report

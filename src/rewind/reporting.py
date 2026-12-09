@@ -51,7 +51,11 @@ def _invariant_lines(report: dict[str, Any]) -> list[str]:
     if not found:
         return ["invariants: ok"]
     lines = [f"invariants: {len(found)} violation(s)"]
-    lines.extend(f"invariant_violation: {v['invariant']} call_id={v['call_id']} tx_id={v['tx_id']}" for v in found)
+    for v in found:
+        line = f"invariant_violation: {v['invariant']} call_id={v['call_id']} tx_id={v['tx_id']}"
+        if v.get("compensation_id"):
+            line += f" compensation_id={v['compensation_id']}"
+        lines.append(line)
     return lines
 
 

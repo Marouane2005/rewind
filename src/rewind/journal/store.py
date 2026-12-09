@@ -34,7 +34,8 @@ from rewind.errors import (
     StateTransitionError,
 )
 from rewind.journal import compensations
-from rewind.journal.compensations import PlannedCompensation, effective_compensation
+from rewind.journal.comp_report import build_compensation_report
+from rewind.journal.compensations import PlannedCompensation, PreparedRun, effective_compensation
 from rewind.journal.integrity import (
     LATEST_SCHEMA_VERSION,
     build_reference_connection,
@@ -75,6 +76,7 @@ class Journal:
         self.after_fence: Any = None
         self.schema_version: int | None = None
         self.migration: MigrationResult | None = None
+        self.compensations_classified = 0  # set by classify_orphans on schema version 4 and later
 
     @classmethod
     def open(
@@ -354,8 +356,23 @@ class Journal:
                     raise StateTransitionError("a pending row changed state during classification")
                 _append_event(conn, call_id, tx_id, "RESTART_IN_DOUBT", None, None)
             if self.schema_version is not None and self.schema_version >= 4:
-                compensations.classify_orphans(conn)
+                self.compensations_classified = compensations.classify_orphans(conn)
         return len(pending)
+
+    def compensation_report(self, *, call_id: str | None = None, tx_id: str | None = None) -> dict[str, Any]:
+        """Per-compensation data for the reports (P5-R16). Read only; derives statuses, stores none."""
+
+        return build_compensation_report(self.connection, call_id=call_id, tx_id=tx_id)
+
+    def compensation_state(self, compensation_id: str) -> str:
+        """The stored state of one compensation (read only)."""
+
+        return str(compensations.state_of(self.connection, compensation_id))
+
+    def compensation_partial_rule_declared(self, contract: Contract, compensation_id: str) -> bool:
+        """Whether the contract declares ``partial_rule`` for the tool this compensation belongs to (UD-48)."""
+
+        return compensations.partial_rule_declared(self.connection, contract, compensation_id)
 
     def classify_compensation_orphans(self) -> int:
         """Relabel dispatched ``PLANNED`` compensations a previous lease holder left as ``IN_DOUBT`` (P5-R12).
@@ -383,6 +400,15 @@ class Journal:
             return compensations.plan(
                 conn, contract, call_id=call_id, tx_id=tx_id, source=source, attest_output=attest_output
             )
+
+    def prepare_compensation_run(
+        self, contract: Contract, compensation_id: str, source: dict[str, Any], *, attest_output: bool = False
+    ) -> PreparedRun:
+        """Re-derive and re-check a planned compensation before ``run`` starts an upstream (P5-R10). Reads only."""
+
+        return compensations.prepare_run(
+            self.connection, contract, compensation_id, source, attest_output=attest_output
+        )
 
     def record_compensation_intent(self, compensation_id: str, request_sha256: str) -> None:
         """Intent before forward (P5-R10 step 4): ``dispatch_recorded`` and the intent event in one transaction."""
@@ -556,7 +582,8 @@ class Journal:
             "guarantees": {
                 "exactly_once": False,
                 "automatic_retry": False,
-                "compensation_execution": False,
+                "automatic_compensation": False,
+                "compensation_execution": "operator-run",
             },
         }
         if include_invariants:

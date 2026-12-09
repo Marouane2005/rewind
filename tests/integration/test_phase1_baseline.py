@@ -508,7 +508,8 @@ def test_status_never_exposes_guarantee_claims_beyond_phase_1(journal: Journal) 
     assert journal.status()["guarantees"] == {
         "exactly_once": False,
         "automatic_retry": False,
-        "compensation_execution": False,
+        "automatic_compensation": False,
+        "compensation_execution": "operator-run",
     }
 
 

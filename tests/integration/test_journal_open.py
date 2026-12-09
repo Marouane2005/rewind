@@ -115,7 +115,8 @@ def test_status_does_not_expose_the_fence_token(journal: Journal) -> None:
     assert status["guarantees"] == {
         "exactly_once": False,
         "automatic_retry": False,
-        "compensation_execution": False,
+        "automatic_compensation": False,
+        "compensation_execution": "operator-run",
     }
 
 

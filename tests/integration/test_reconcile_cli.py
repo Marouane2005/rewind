@@ -253,7 +253,12 @@ def test_p3_44_counts_use_the_current_resolution(db: Path) -> None:
     assert per_tx["t1"]["in_doubt_total"] == 4 and per_tx["t1"]["unresolved"] == 2
     for key in ("in_doubt_total", "unresolved", "resolved"):
         assert sum(t[key] for t in report["transactions"]) == report[key]
-    assert report["guarantees"] == {"exactly_once": False, "automatic_retry": False, "compensation_execution": False}
+    assert report["guarantees"] == {  # Phase 5 (P5-R17): compensation runs only on an explicit operator command
+        "exactly_once": False,
+        "automatic_retry": False,
+        "automatic_compensation": False,
+        "compensation_execution": "operator-run",
+    }
     assert report["verified_by_rewind"] is False
 
 
@@ -275,7 +280,8 @@ def test_p3_45_history_is_in_resolution_order_with_the_current_one_marked(db: Pa
     for needed in ("in_doubt_total: 5", "unresolved: 2", "resolved: 3", "superseded_resolutions: 1"):
         assert needed in text
     assert "exactly_once: false" in text and "automatic_retry: false" in text
-    assert "compensation_execution: false" in text and "verified_by_rewind: false" in text
+    assert "automatic_compensation: false" in text and "compensation_execution: operator-run" in text
+    assert "verified_by_rewind: false" in text
     markdown = run_cli("report", "reconciliation", "--db", db, "--format", "markdown").stdout
     assert markdown.startswith("# REWIND reconciliation report")
     assert "| c-restart |" in markdown and FOOTER in markdown
@@ -419,8 +425,11 @@ def test_p3_47_a_running_holder_makes_each_command_fail_at_once(name: str, db: P
 # --- P3-48: report schema is unchanged -------------------------------------------------------------------
 
 
-# Fields that differ because schema version 4 has four more objects (P5-R4). Nothing else in the report changes.
+# Fields that differ because schema version 4 has four more objects (P5-R4). The guarantees block also changes
+# (P5-R17); it is compared separately below. Nothing else in the report changes.
 _V4_JSON_KEYS = {"schema_version", "counts", "total_explicit_objects", "tables", "triggers", "indexes"}
+_GUARANTEE_TEXT = ("automatic_compensation:", "compensation_execution:")
+_GUARANTEE_MARKDOWN = ("| Automatic compensation |", "| Compensation execution |")
 _V4_TEXT_KEYS = ("schema_version:", "tables:", "triggers:", "indexes:", "explicit_objects:")
 _V4_MARKDOWN_KEYS = ("| Schema version |", "| Tables |", "| Triggers |", "| Indexes |", "| Explicit objects |")
 
@@ -453,6 +462,17 @@ def test_p3_48_report_schema_differs_from_phase_4_only_in_the_schema_fields(
     if fmt == "json":
         left, right = json.loads(old.stdout), json.loads(new.stdout)
         assert left["schema_version"] == 3 and right["schema_version"] == 4
+        assert left.pop("guarantees") == {
+            "exactly_once": False,
+            "automatic_retry": False,
+            "compensation_execution": False,
+        }
+        assert right.pop("guarantees") == {
+            "exactly_once": False,
+            "automatic_retry": False,
+            "automatic_compensation": False,
+            "compensation_execution": "operator-run",
+        }
         for key in _V4_JSON_KEYS:
             left.pop(key)
             right.pop(key)
@@ -461,10 +481,15 @@ def test_p3_48_report_schema_differs_from_phase_4_only_in_the_schema_fields(
         )
     else:
         keys = _V4_TEXT_KEYS if fmt == "text" else _V4_MARKDOWN_KEYS
-        lines_old = [x for x in old.stdout.splitlines() if not x.startswith(keys)]
-        lines_new = [x for x in new.stdout.splitlines() if not x.startswith(keys)]
-        assert len(lines_old) == len(old.stdout.splitlines()) - len(keys)
-        assert len(lines_new) == len(new.stdout.splitlines()) - len(keys)
+        guarantees = _GUARANTEE_TEXT if fmt == "text" else _GUARANTEE_MARKDOWN
+        old_guarantee = [x for x in old.stdout.splitlines() if x.startswith(guarantees)]
+        new_guarantee = [x for x in new.stdout.splitlines() if x.startswith(guarantees)]
+        assert len(old_guarantee) == 1 and len(new_guarantee) == 2  # Phase 5 adds automatic_compensation
+        assert any("operator-run" in x for x in new_guarantee) and any("false" in x for x in old_guarantee)
+        lines_old = [x for x in old.stdout.splitlines() if not x.startswith((*keys, *guarantees))]
+        lines_new = [x for x in new.stdout.splitlines() if not x.startswith((*keys, *guarantees))]
+        assert len(lines_old) == len(old.stdout.splitlines()) - len(keys) - 1
+        assert len(lines_new) == len(new.stdout.splitlines()) - len(keys) - 2
         assert [normal(x, old_db.parent) for x in lines_old] == [normal(x, new_db.parent) for x in lines_new]
 
 
@@ -483,7 +508,8 @@ def test_p3_49_reports_deny_exactly_once_retry_and_compensation(fmt: str, db: Pa
                 assert parsed["guarantees"] == {
                     "exactly_once": False,
                     "automatic_retry": False,
-                    "compensation_execution": False,
+                    "automatic_compensation": False,
+                    "compensation_execution": "operator-run",
                 }
             assert parsed.get("verified_by_rewind", False) is False
         elif command != ["journal", "in-doubt"]:

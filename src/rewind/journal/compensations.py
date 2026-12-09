@@ -18,7 +18,7 @@ from rewind.compensation.classify import COMPLETE, FAILED, IN_DOUBT, PARTIAL, Cl
 from rewind.compensation.derive import DerivedRequest, derive_compensation_request, is_amount
 from rewind.compensation.hashing import block_sha256
 from rewind.compensation.source import check_against_journal
-from rewind.contracts.models import Contract
+from rewind.contracts.models import CompensationModel, Contract
 from rewind.errors import CompensationRefusedError, JournalError
 from rewind.journal.resolutions import EVIDENCE_VALUES, NOTE_MAX_LENGTH, require_text
 from rewind.journal.timeutil import utc_now
@@ -149,6 +149,19 @@ def _plan_event(conn: sqlite3.Connection, compensation_id: str) -> dict[str, Any
         raise CompensationRefusedError("the compensation has no plan event")
     detail = json.loads(found[3]) if found[3] else {}
     return {"payload_sha256": found[0], "amount_minor": found[1], "currency_code": found[2], "detail": detail}
+
+
+def state_of(conn: sqlite3.Connection, compensation_id: str) -> str:
+    return str(_row(conn, compensation_id)["state"])
+
+
+def partial_rule_declared(conn: sqlite3.Connection, contract: Contract, compensation_id: str) -> bool:
+    row = _row(conn, compensation_id)
+    found = conn.execute(
+        "SELECT tool_name FROM tool_calls WHERE call_id = ? AND tx_id = ?", (row["call_id"], row["tx_id"])
+    ).fetchone()
+    tool = None if found is None else contract.tool(str(found[0]))
+    return tool is not None and tool.compensation is not None and tool.compensation.partial_rule is not None
 
 
 # --- eligibility and plan ---------------------------------------------------------------------------
@@ -298,6 +311,72 @@ def record_intent(conn: sqlite3.Connection, compensation_id: str, request_sha256
     if changed.rowcount != 1:
         raise CompensationRefusedError("the compensation changed while it was being recorded")
     append_event(conn, compensation_id, "COMPENSATION_INTENT_RECORDED", payload_sha256=request_sha256)
+
+
+@dataclass(frozen=True)
+class PreparedRun:
+    """Everything ``run`` needs, derived and checked read-only before the upstream starts (P5-R10 steps 1 and 2)."""
+
+    compensation_id: str
+    call_id: str
+    tx_id: str
+    original_tool: str
+    request: DerivedRequest
+    block: CompensationModel
+    input_value: Any
+
+
+def prepare_run(
+    conn: sqlite3.Connection,
+    contract: Contract,
+    compensation_id: str,
+    source: dict[str, Any],
+    *,
+    attest_output: bool,
+) -> PreparedRun:
+    """Re-derive and re-check a planned compensation. Reads only; a refusal sends and writes nothing."""
+
+    row = _row(conn, compensation_id)
+    if row["state"] != PLANNED or row["dispatch_recorded"] != 0:
+        raise CompensationRefusedError(
+            f"the compensation is {row['state']} (dispatch recorded: {row['dispatch_recorded']}) and cannot be run"
+        )
+    call_id, tx_id = str(row["call_id"]), str(row["tx_id"])
+    tool_name, arguments_sha256, observed_sha256, in_doubt = _eligible_call(conn, call_id, tx_id)
+    tool = contract.tool(tool_name)
+    if tool is None or tool.compensation is None or tool.effect == "read":
+        raise CompensationRefusedError("the contract no longer declares a compensation for the call's tool")
+    plan_event = _plan_event(conn, compensation_id)
+    attested = check_against_journal(
+        source,
+        arguments_sha256=arguments_sha256,
+        observed_sha256=observed_sha256,
+        in_doubt=in_doubt,
+        attest_output=attest_output,
+    )
+    derived = derive_compensation_request(
+        contract, tool_name, {"input": source["input"], "output": source.get("result")}
+    )
+    detail = plan_event["detail"]
+    if derived.request_sha256 != plan_event["payload_sha256"]:
+        raise CompensationRefusedError("the contract or the source changed since the plan: the request hash differs")
+    if block_sha256(tool.compensation) != detail.get("block_sha256"):
+        raise CompensationRefusedError("the contract's compensation block changed since the plan")
+    if (
+        derived.target_amount_minor != plan_event["amount_minor"]
+        or derived.currency_code != plan_event["currency_code"]
+    ):
+        raise CompensationRefusedError("the monetary target changed since the plan")
+    if attested != bool(detail.get("output_attested")):
+        raise CompensationRefusedError("the source no longer matches the plan's attestation of the output")
+    blocking = conn.execute(
+        "SELECT state FROM compensation_calls "
+        f"WHERE call_id = ? AND tx_id = ? AND compensation_id <> ? AND {_BLOCKING}",
+        (call_id, tx_id, compensation_id),
+    ).fetchone()
+    if blocking is not None:
+        raise CompensationRefusedError(f"another compensation of this call is {blocking[0]}")
+    return PreparedRun(compensation_id, call_id, tx_id, tool_name, derived, tool.compensation, source["input"])
 
 
 def _require_dispatched(conn: sqlite3.Connection, compensation_id: str) -> dict[str, Any]:

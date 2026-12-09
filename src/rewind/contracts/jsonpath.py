@@ -118,3 +118,23 @@ def _assign_redaction(document: Any, segments: list[Segment]) -> None:
         return
     if isinstance(current, dict) and leaf in current:
         current[leaf] = "<redacted>"
+
+
+def read_path(document: Any, path: str) -> tuple[bool, Any]:
+    """Read ``path`` (same grammar as redaction paths) from ``{"input": ..., "output": ...}``.
+
+    Returns ``(found, value)``. A missing key, an out-of-range index or a type mismatch is ``(False, None)``;
+    a stored JSON ``null`` is ``(True, None)``, so a missing path is never mistaken for a value.
+    """
+
+    current = document
+    for segment in parse_redaction_path(path):
+        if isinstance(segment, int):
+            if not isinstance(current, list) or segment >= len(current):
+                return False, None
+            current = current[segment]
+            continue
+        if not isinstance(current, dict) or segment not in current:
+            return False, None
+        current = current[segment]
+    return True, current

@@ -6,6 +6,8 @@ Scope: reconciliation (schema v3, version gate, migration from v1 and v2, `journ
 
 This record was written on Linux from local runs, on the `phase-3` branch before a pull request exists. It contains no CI result. macOS (arm64 and x86_64) and Python 3.11 and 3.13 are verified by CI on the pull request: see the PR's CI run. Nothing below claims a result for those jobs, and the local run did not exercise any Darwin-only code path.
 
+**Status update (written in Phase 4).** Phase 3 has since been merged as pull request #5 (squash commit `6026513` on `main`). The paragraph above describes the state when this record was written and is kept as it was; "the pull request" below means that pull request, and its CI run is the place to see the macOS and other-Python results.
+
 | Item | Result |
 | --- | --- |
 | Host | Linux x86_64, Python 3.12.15, SQLite 3.53.1 |

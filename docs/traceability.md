@@ -1,6 +1,6 @@
 # Traceability
 
-The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2 and Phase 3 requirements and their tests are in the last two sections of this page.
+The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2, Phase 3 and Phase 4 requirements and their tests are in the last sections of this page.
 
 Only P10, P22, and D7–D13 have acceptance bullets there. P1–P9, P11–P21, and D1–D6 are UNRESOLVED / SPECIFICATION DETAIL MISSING. This matrix does not invent definitions for them.
 
@@ -155,3 +155,84 @@ Source: `docs/PHASE_3_SPEC.md` (requirements P3-R1 to P3-R19) and `docs/PHASE_3_
 | Response after `CANCEL_REQUESTED`, kept and made visible (UD-15) | P3-43, P3-60, P3-61 |
 | Phase 2 behaviour that changed on purpose (spec section 10) | P3-71 |
 | Not run locally | macOS, Python 3.11 and 3.13, and power loss. See the acceptance record and the pull request's CI run |
+
+## Phase 4 requirements to tests
+
+Source: `docs/PHASE_4_SPEC.md` (requirements P4-R1 to P4-R19) and `docs/PHASE_4_TEST_PLAN.md` (tests P4-01 to P4-73). The tests of the benchmark are in `tests/benchmarks/`; the benchmark itself is `benchmarks/chaos/`. The per-test results are in `docs/PHASE_4_ACCEPTANCE.md`. P4-70 to P4-72 are `test_release.py`.
+
+| Requirement | Subject | Tests | Files (under `tests/benchmarks/`) |
+| --- | --- | --- | --- |
+| P4-R1 | Observation only | P4-14, P4-72 | `test_harness.py`<br>`test_release.py` |
+| P4-R2 | Real proxy, real processes | P4-10, P4-11, P4-20 to P4-28 | `test_harness.py`<br>`test_scenarios.py`<br>`test_upstream.py` |
+| P4-R3 | Seeded schedule | P4-01 to P4-04 | `test_schedule.py` |
+| P4-R4 | Determinism contract | P4-05, P4-06, P4-07 | `test_determinism.py`<br>`test_measures.py` |
+| P4-R5 | Ordering is forced by conditions | P4-05, P4-24 | `test_determinism.py`<br>`test_scenarios.py` |
+| P4-R6 | Catalogue | P4-13, P4-20 to P4-26 | `test_harness.py`<br>`test_scenarios.py` |
+| P4-R7 | Restart and classification follow every faulted scenario | P4-20, P4-27 | `test_scenarios.py` |
+| P4-R8 | Resolution after restart | P4-28 | `test_scenarios.py` |
+| P4-R9 | The four counts and the verify result are computed as defined in section 4, from the three evidence sources, by code that does not read the proxy's own statements about success | P4-30 to P4-34 | `test_measures.py` |
+| P4-R10 | The measures can fail | P4-30 to P4-33 | `test_measures.py` |
+| P4-R11 | No re-send, by construction and by measurement | P4-27, P4-32, P4-73 | `test_harness.py`<br>`test_measures.py`<br>`test_scenarios.py` |
+| P4-R12 | Pass criteria | P4-35, P4-12, P4-33 | `test_harness.py`<br>`test_measures.py` |
+| P4-R13 | Entry point | P4-44, P4-50, P4-51, P4-52 | `test_cli.py`<br>`test_report.py` |
+| P4-R14 | Report | P4-40 to P4-43, P4-61 | `test_ci_run.py`<br>`test_report.py` |
+| P4-R15 | CI-sized run | P4-60, P4-61 | `test_ci_run.py` |
+| P4-R16 | Honest records (C15) | P4-45, P4-72 | `test_release.py`<br>`test_report.py` |
+| P4-R17 | Isolation and cleanup | P4-12 | `test_harness.py` |
+| P4-R18 | Platforms and packaging | P4-13, P4-70 | `test_harness.py`<br>`test_release.py` |
+| P4-R19 | Release | P4-70, P4-71, P4-72 | `test_release.py` |
+
+### Tests to files
+
+| Test | File |
+| --- | --- |
+| P4-01 | `test_schedule.py` |
+| P4-02 | `test_schedule.py` |
+| P4-03 | `test_schedule.py` |
+| P4-04 | `test_schedule.py` |
+| P4-05 | `test_determinism.py` |
+| P4-06 | `test_measures.py` |
+| P4-07 | `test_determinism.py` |
+| P4-10 | `test_harness.py` |
+| P4-11 | `test_upstream.py` |
+| P4-12 | `test_harness.py` |
+| P4-13 | `test_harness.py` |
+| P4-14 | `test_harness.py` |
+| P4-20 | `test_scenarios.py` |
+| P4-21 | `test_scenarios.py` |
+| P4-22 | `test_scenarios.py` |
+| P4-23 | `test_scenarios.py` |
+| P4-24 | `test_scenarios.py` |
+| P4-25 | `test_scenarios.py` |
+| P4-26 | `test_scenarios.py` |
+| P4-27 | `test_scenarios.py` |
+| P4-28 | `test_scenarios.py` |
+| P4-30 | `test_measures.py` |
+| P4-31 | `test_measures.py` |
+| P4-32 | `test_measures.py` |
+| P4-33 | `test_measures.py` |
+| P4-34 | `test_measures.py` |
+| P4-35 | `test_measures.py` |
+| P4-40 | `test_report.py` |
+| P4-41 | `test_report.py` |
+| P4-42 | `test_report.py` |
+| P4-43 | `test_report.py` |
+| P4-44 | `test_cli.py`<br>`test_report.py` |
+| P4-45 | `test_report.py` |
+| P4-50 | `test_cli.py` |
+| P4-51 | `test_cli.py` |
+| P4-52 | `test_cli.py` |
+| P4-60 | `test_ci_run.py` |
+| P4-61 | `test_ci_run.py` |
+| P4-70 | `test_release.py` |
+| P4-71 | `test_release.py` |
+| P4-72 | `test_release.py` |
+| P4-73 | `test_harness.py` |
+
+| Other item | Tests |
+| --- | --- |
+| Nothing is re-sent, retried or reclassified by a restart or a resolution (C2, C12) | P4-27, P4-28, P4-73 |
+| The detectors can fail (C15) | P4-30 to P4-34 |
+| The benchmark is not in the wheel and adds nothing under `src/` but the version string | P4-14, P4-70 |
+| A committed report came from an executed, clean run at a commit in the history | P4-45 |
+| Not run locally | macOS, Python 3.11 and 3.13, the wheel build (the `build` package is not installed here), the real disk-full scenario and power loss. See the acceptance record and the pull request's CI run |

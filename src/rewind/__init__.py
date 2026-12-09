@@ -6,6 +6,6 @@ uncertain call: an operator records evidence, and an unresolved outcome stays ``
 
 from rewind.constants import MCP_PROTOCOL_VERSION
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = ["MCP_PROTOCOL_VERSION", "__version__"]

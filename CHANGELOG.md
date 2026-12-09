@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 4: deterministic chaos benchmark (version 0.4.0)
+
+In plain words: there is now a way to run the proxy under a seeded, repeatable list of injected faults and count what went wrong, from evidence the proxy did not write. REWIND still makes no exactly-once claim, never re-sends or retries a call, and a clean benchmark run is not a proof: it means no violation was observed in the scenarios that ran.
+
+- **Benchmark.** `python -m benchmarks.chaos --seed N [--scenarios all|ci|FAMILY,TEMPLATE...] [--rounds R] --out PATH [--markdown PATH] [--force] [--timeout SECONDS] [--list]`. It runs from a source checkout and is not in the wheel. It drives the real proxy as a subprocess against a local cooperative fake upstream that writes a receipt before it acts. See `docs/benchmark.md`.
+- **Scenarios.** Eight families: kill at each crash point and at statements of one tool-call transaction, upstream exit, malformed upstream frames, slow or held upstream and client EOF, cancellation orderings, injected journal write errors, repeated restarts, and mixed resolutions, plus an unfaulted control. The real disk-full case is not run and is listed as `not_run` in every report that selects it.
+- **Determinism.** A sub-seed per instance, a subset-stable order and two digests (`schedule_digest`, `outcome_digest`). The same seed gives the same instances and the same outcome digest; times, pids, paths and ids are left out of the digest.
+- **Measures.** `false_certainty` (three parts), `lost_intent`, `duplicate_side_effects` (reported by business key trust, the strong group shown as 0 calls), `in_doubt` compared with each scenario's expected count, `verify` and `outcome_match`. Each detector has a self-test that feeds it deliberately wrong evidence. Latency is informational and never a pass criterion.
+- **Report.** One JSON report (`rewind-chaos-report/1`) with provenance (command, seed, commit, dirty flag, OS, Python, SQLite, version, both digests) and a markdown summary printed from the same data. Totals carry their denominators. Exit codes 0, 1 and 2; an existing `--out` is refused without `--force`; the report is written even when a run fails.
+- **CI-sized run.** One test runs the `ci` template set (12 instances) at seed 4 in the default test run and checks the report. Its elapsed time is printed, not asserted.
+- **Honest records.** A report may be committed under `benchmarks/reports/` only if it came from a clean checkout at a commit that exists in the history; a test checks every committed report. `docs/PHASE_4_ACCEPTANCE.md` quotes numbers only from such a report.
+- **Release.** Package version is 0.4.0 (`pyproject.toml` and `rewind.__version__`; the only change under `src/`). CI now runs ruff on `benchmarks/` as well; mypy stays on `src` only. `docs/benchmark.md`, `docs/PHASE_4_SPEC.md`, `docs/PHASE_4_TEST_PLAN.md`, `docs/PHASE_4_ACCEPTANCE.md` and Phase 4 rows in `docs/traceability.md` are new.
+- **Observable changes to existing behaviour.** None to the proxy, the journal or the CLI. The two release-version assertions in `tests/unit/test_release_docs.py` now expect 0.4.0 (spec section 13.2).
+- **Docs.** The README and this changelog now say that Phase 3 is merged (pull request #5). `docs/PHASE_3_ACCEPTANCE.md` keeps its original text and gains a status note.
+- **Known gaps.** The benchmark is local, cooperative and single-machine. No real disk-full run, no power-loss injection, no external-outcome accuracy (REWIND classifies no external outcome). The local run was Linux only; macOS and Python 3.11 and 3.13 are left to CI on the Phase 4 pull request (see the PR's CI run). Decisions UD-30 to UD-44 are adopted under the recommended option by owner instruction 2026-12-06; the owner has not reviewed each one.
+
 ### Phase 3: reconciliation (version 0.3.0)
 
 In plain words: an operator can now list the calls that are `IN_DOUBT`, record what they established about each one, and see the counts and the full history. REWIND still makes no exactly-once claim, never re-sends or retries a call, never verifies an outcome itself, and a resolved call is still `IN_DOUBT`.
@@ -15,7 +31,7 @@ In plain words: an operator can now list the calls that are `IN_DOUBT`, record w
 - **Docs.** `docs/PHASE_3_SPEC.md`, `docs/PHASE_3_TEST_PLAN.md`, `docs/PHASE_3_ACCEPTANCE.md`, a reconciliation section in `docs/operations.md` with an example, and Phase 3 rows in `docs/traceability.md`.
 - **Version.** Package version is 0.3.0.
 - **Observable changes to Phase 2 behaviour** (spec section 10): new journals are version 3; `migrate` ends at version 3; `proxy` and `journal init` refuse version 2 until migrated; `verify` prints I13 to I16. Phase 2 tests that asserted version 2 were updated, and the difference is recorded in the acceptance record (P3-71).
-- **Known gaps.** Every open, including the three new commands, still raises the fencing epoch (read-only inspection is deferred, UD-13). `transactions.state = 'CLOSED'` is still never written (UD-14). No automatic probe, replay or compensation exists. The local run was Linux only: macOS and the other Python versions are verified by CI on the pull request (see the PR's CI run). The optional power-loss harness was not run. Decisions UD-2, UD-13 to UD-15 and UD-23 to UD-29 are adopted under the recommended option by owner instruction 2026-12-06; the owner has not reviewed each one.
+- **Known gaps.** Every open, including the three new commands, still raises the fencing epoch (read-only inspection is deferred, UD-13). `transactions.state = 'CLOSED'` is still never written (UD-14). No automatic probe, replay or compensation exists. The local run was Linux only: macOS and the other Python versions were left to CI on pull request #5, which has since been merged (see that PR's CI run). The optional power-loss harness was not run. Decisions UD-2, UD-13 to UD-15 and UD-23 to UD-29 are adopted under the recommended option by owner instruction 2026-12-06; the owner has not reviewed each one.
 
 The detail follows.
 

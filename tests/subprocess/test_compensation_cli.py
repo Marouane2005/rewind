@@ -339,3 +339,39 @@ def test_run_requires_an_upstream_command(tmp_path: Path) -> None:
     )
     assert_one_line_error(completed)
     assert sys.executable  # the helper above never started an upstream
+
+
+# --- environment options, help and usage ---------------------------------------------------------------------
+
+
+def test_run_environment_options_follow_the_proxy_rules(tmp_path: Path) -> None:
+    env = cc.make_env(tmp_path)
+    comp_id = cc.plan_id(env)
+    refused = run_cli(*cc.run_command(env, comp_id, "--env", "A=1"))
+    assert "--env requires --replace-env" in assert_one_line_error(refused)
+    assert not env.receipts.exists()
+    replaced = run_cli(
+        *cc.run_command(
+            env,
+            comp_id,
+            "--replace-env",
+            "--env", f"REWIND_FAKE_RECEIPTS={env.receipts}",
+            "--env", "REWIND_FAKE_EXTRA_TOOLS=cancel_order",
+            "--env", "REWIND_FAKE_COMP_MODE=reply",
+        ),
+    )  # fmt: skip
+    assert replaced.returncode == 0, replaced.stderr
+    assert len(_tool_receipts(env)) == 1
+
+
+@pytest.mark.parametrize("argv", [["compensation"], ["compensation", "--help"], ["compensation", "run", "--help"]])
+def test_help_exits_zero_and_describes_one_send(argv: list[str]) -> None:
+    completed = run_cli(*argv)
+    assert completed.returncode == 0, completed.stderr
+    assert "compensation" in completed.stdout.lower()
+    if argv[-1] == "--help" and argv[1:2] == ["run"]:
+        assert "exactly one" in completed.stdout and "nothing is" in completed.stdout
+
+
+def test_an_unknown_compensation_command_is_a_one_line_usage_error() -> None:
+    assert_one_line_error(run_cli("compensation", "retry"))

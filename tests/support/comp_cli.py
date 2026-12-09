@@ -189,3 +189,62 @@ def make_outcome(env: CompEnv, reversed_minor: int | None, state: str) -> str:
         remaining = None if reversed_minor is None else target - reversed_minor
         journal.record_compensation_outcome(comp_id, Classification(state, reversed_minor, remaining), "c" * 64)
     return comp_id
+
+
+def build_every_status(tmp: Path) -> tuple[Path, dict[str, str]]:
+    """A v4 journal holding one compensation in each effective status, and two currencies. Returns ids by name."""
+
+    from rewind.compensation.classify import COMPLETE, FAILED, PARTIAL, Classification
+
+    db = tmp / "journal.sqlite"
+    usd_block = {**h13.MONETARY_BLOCK, "monetary": {**h13.MONETARY_BLOCK["monetary"], "currency_code": "USD"}}
+    contracts = {
+        "eur": h13.load(h13.MONETARY_BLOCK),
+        "usd": h13.load(usd_block),
+        "plain": h13.load(h13.NON_MONETARY_BLOCK),
+    }
+    ids: dict[str, str] = {}
+    with Journal.open(db) as journal:
+        h12.open_session(journal)
+
+        def plan(name: str, contract: str, amount: int = 1000) -> str:
+            call = h12.make_call(
+                journal, f"c-{name}", "observed", input_value={"sku": "widget", "amount_minor": amount}
+            )
+            planned = journal.plan_compensation(
+                contracts[contract], call_id=call.call_id, tx_id=call.tx_id, source=call.source
+            )
+            ids[name] = planned.compensation_id
+            return planned.request_sha256
+
+        def dispatch(name: str, request: str) -> None:
+            journal.record_compensation_intent(ids[name], request)
+            journal.record_compensation_forwarded(ids[name])
+
+        plan("planned", "plain")
+        dispatch("unobserved", plan("unobserved", "plain"))
+        request = plan("in_doubt", "plain")
+        dispatch("in_doubt", request)
+        journal.record_compensation_transport_lost(ids["in_doubt"])
+        for name, state, reversed_minor, contract, amount in (
+            ("complete", COMPLETE, 1000, "eur", 1000),
+            ("partial", PARTIAL, 400, "eur", 1000),
+            ("effective", PARTIAL, 400, "eur", 1000),
+            ("failed", FAILED, 0, "eur", 1000),
+            ("usd", COMPLETE, 500, "usd", 500),
+        ):
+            dispatch(name, plan(name, contract, amount))
+            journal.record_compensation_outcome(
+                ids[name], Classification(state, reversed_minor, amount - reversed_minor), "d" * 64
+            )
+        journal.supplement_compensation(ids["effective"], amount_minor=600, evidence="EXTERNALLY_RECONCILED", note="n")
+        dispatch("non_monetary", plan("non_monetary", "plain"))
+        journal.record_compensation_transport_lost(ids["non_monetary"])
+        journal.resolve_compensation(
+            ids["non_monetary"],
+            decision="COMP_CONFIRMED_PARTIAL",
+            evidence="EXTERNALLY_RECONCILED",
+            note="half of it, per the ledger",
+            partial_rule_declared=True,
+        )
+    return db, ids

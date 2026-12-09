@@ -28,25 +28,25 @@ def test_p2_01_init_creates_the_newest_version_directly(tmp_path: Path) -> None:
     db = tmp_path / "journal.sqlite"
     completed = run_cli("journal", "init", "--db", db)
     assert completed.returncode == 0, completed.stderr
-    assert "schema_version: 3" in completed.stdout
-    assert snapshots.declared_version(db) == 3
-    snapshots.verify_version(db, 3)
+    assert "schema_version: 4" in completed.stdout
+    assert snapshots.declared_version(db) == 4
+    snapshots.verify_version(db, 4)
     assert snapshots.lease_row(db)["epoch"] == 1
     conn = snapshots.ro_connect(db)
     try:
         kinds = [r[0] for r in conn.execute("SELECT type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")]
     finally:
         conn.close()
-    assert (kinds.count("table"), kinds.count("trigger"), kinds.count("index"), len(kinds)) == (9, 8, 4, 21)
+    assert (kinds.count("table"), kinds.count("trigger"), kinds.count("index"), len(kinds)) == (10, 10, 5, 25)
     assert_valid(db, expect_epoch=1)
 
 
 def test_p2_r5_bootstrap_never_goes_through_version_1(tmp_path: Path) -> None:
-    assert LATEST_SCHEMA_VERSION == 3
+    assert LATEST_SCHEMA_VERSION == 4
     statements = schema_statements()
-    assert "schema_version = 3" in statements[0]
+    assert "schema_version = 4" in statements[0]
     with Journal.open(tmp_path / "j.sqlite") as journal:
-        assert journal.status()["schema_version"] == 3
+        assert journal.status()["schema_version"] == 4
         assert "migration_required" in journal.status()
         assert journal.status()["migration_required"] is False
 
@@ -77,7 +77,7 @@ def test_p2_02_reopening_a_current_journal_verifies_and_increments_the_epoch_by_
     for expected in (2, 3, 4):
         completed = run_cli("journal", "verify", "--db", db)
         assert completed.returncode == 0, completed.stderr
-        assert "schema_version: 3" in completed.stdout
+        assert "schema_version: 4" in completed.stdout
         assert "migration_required: false" in completed.stdout
         assert snapshots.preserved_digests(db) == digests
         assert_valid(db, expect_epoch=expected)
@@ -105,7 +105,7 @@ def _make_unsupported(db: Path, version: int) -> None:
 @pytest.mark.parametrize("command", ["verify", "proxy", "migrate"])
 def test_p2_62_newer_version_is_refused_without_modifying_the_file(tmp_path: Path, command: str) -> None:
     db = tmp_path / "journal.sqlite"
-    _make_unsupported(db, 4)
+    _make_unsupported(db, 5)
     before = snapshots.file_sha256(db)
     marker = tmp_path / "upstream-started"
     if command == "proxy":
@@ -117,7 +117,7 @@ def test_p2_62_newer_version_is_refused_without_modifying_the_file(tmp_path: Pat
         args = ["journal", command, "--db", db]
     completed = run_cli(*args)
     line = assert_one_line_error(completed)
-    assert "unsupported schema version 4" in line
+    assert "unsupported schema version 5" in line
     assert "corruption" not in line
     assert snapshots.file_sha256(db) == before
     assert _wal_is_empty(db)

@@ -10,31 +10,23 @@ from pathlib import Path
 import pytest
 from tests.support import snapshots
 from tests.support.cli import assert_one_line_error, run_cli
-from tests.support.invariants import assert_valid
 from tests.support.v1_fixture import run_frozen
 
-from rewind.journal.integrity import LATEST_SCHEMA_VERSION, build_reference_connection, load_schema_sql
+from rewind.journal.integrity import build_reference_connection, load_schema_sql
 from rewind.journal.store import Journal
 
 CONTRACT = Path(__file__).resolve().parents[2] / "examples" / "contracts" / "echo.yaml"
 
 
-def test_p3_01_init_creates_version_3_directly(tmp_path: Path) -> None:
-    db = tmp_path / "journal.sqlite"
-    completed = run_cli("journal", "init", "--db", db)
-    assert completed.returncode == 0, completed.stderr
-    assert "schema_version: 3" in completed.stdout
-    assert LATEST_SCHEMA_VERSION == 3
-    assert snapshots.declared_version(db) == 3
-    snapshots.verify_version(db, 3)
-    assert snapshots.lease_row(db)["epoch"] == 1
-    conn = snapshots.ro_connect(db)
+def test_p3_01_the_frozen_v3_reference_has_the_phase_3_inventory() -> None:
+    """Phase 5 made version 4 the one ``init`` creates (P5-01); the v3 reference keeps its 21 objects."""
+
+    conn = build_reference_connection(3)
     try:
         kinds = [r[0] for r in conn.execute("SELECT type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")]
     finally:
         conn.close()
     assert (kinds.count("table"), kinds.count("trigger"), kinds.count("index"), len(kinds)) == (9, 8, 4, 21)
-    assert_valid(db, expect_epoch=1)
 
 
 def test_p3_02_v3_differs_from_v2_in_exactly_two_places() -> None:
@@ -103,9 +95,9 @@ def _make_unsupported(db: Path, version: int) -> None:
 
 
 @pytest.mark.parametrize("command", ["init", "verify", "proxy", "migrate"])
-def test_p3_05_version_4_is_refused_and_never_modified(tmp_path: Path, command: str) -> None:
+def test_p3_05_a_newer_version_is_refused_and_never_modified(tmp_path: Path, command: str) -> None:
     db = tmp_path / "journal.sqlite"
-    _make_unsupported(db, 4)
+    _make_unsupported(db, 5)
     before = snapshots.file_sha256(db)
     marker = tmp_path / "upstream-started"
     if command == "proxy":
@@ -116,15 +108,15 @@ def test_p3_05_version_4_is_refused_and_never_modified(tmp_path: Path, command: 
     else:
         args = ["journal", command, "--db", db]
     line = assert_one_line_error(run_cli(*args))
-    assert "unsupported schema version 4" in line
-    assert "supports versions 1 to 3" in line
+    assert "unsupported schema version 5" in line
+    assert "supports versions 1 to 4" in line
     assert snapshots.file_sha256(db) == before
     assert not marker.exists()
     assert not list(tmp_path.glob("*backup*"))
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="P3-06 runs the extracted Phase 2 build on Linux only")
-def test_p3_06_phase_2_build_refuses_a_version_3_journal(frozen_phase2_src: Path, tmp_path: Path) -> None:
+def test_p3_06_phase_2_build_refuses_a_current_journal(frozen_phase2_src: Path, tmp_path: Path) -> None:
     db = tmp_path / "journal.sqlite"
     with Journal.open(db):
         pass
@@ -141,7 +133,7 @@ def test_p3_06_phase_2_build_refuses_a_version_3_journal(frozen_phase2_src: Path
         before = snapshots.file_sha256(db)
         completed = run_frozen(frozen_phase2_src, script, *argv)
         assert completed.returncode == 2, (argv, completed.returncode, completed.stderr)
-        assert "unsupported schema version 3" in completed.stderr
+        assert "unsupported schema version 4" in completed.stderr
         assert "Traceback" not in completed.stderr
         assert snapshots.file_sha256(db) == before
     proxy = run_frozen(
@@ -158,5 +150,5 @@ def test_p3_06_phase_2_build_refuses_a_version_3_journal(frozen_phase2_src: Path
         "raise SystemExit(0)",
     )
     assert proxy.returncode == 2, proxy.stderr
-    assert "unsupported schema version 3" in proxy.stderr
+    assert "unsupported schema version 4" in proxy.stderr
     assert snapshots.file_sha256(db) == before

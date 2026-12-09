@@ -38,7 +38,7 @@ def test_p2_36_every_tamper_case_is_corruption_on_a_current_journal(
     line = assert_one_line_error(run_cli("journal", "verify", "--db", db))
     assert "Traceback" not in line
     assert snapshots.file_sha256(db) == before  # refused and not repaired
-    assert violations(db) == {("I10", ("3",))} or case == "drop-schema_meta"
+    assert violations(db) == {("I10", ("4",))} or case == "drop-schema_meta"
     if case == "drop-schema_meta":
         assert violations(db) == {("I10", ("None",))}
 

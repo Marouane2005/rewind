@@ -30,7 +30,8 @@ def _assert_refused(frozen_phase1_src: Path, db: Path) -> None:
     epoch = snapshots.lease_row(db)["epoch"]
     completed = run_frozen(frozen_phase1_src, _FROZEN_VERIFY, str(db))
     assert completed.returncode == 2, (completed.returncode, completed.stderr)
-    assert "fingerprint mismatch" in completed.stderr
+    # A version 2 or 3 journal differs in DDL text; a version 4 journal also has an extra table (inventory).
+    assert "fingerprint mismatch" in completed.stderr or "inventory does not match" in completed.stderr
     assert "Traceback" not in completed.stderr
     assert snapshots.file_sha256(db) == before  # byte-unchanged
     assert snapshots.lease_row(db)["epoch"] == epoch  # the epoch was not incremented

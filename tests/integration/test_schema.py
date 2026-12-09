@@ -23,9 +23,9 @@ def test_pragmas_and_inventory(journal: Journal) -> None:
     assert int(conn.execute("PRAGMA foreign_keys").fetchone()[0]) == 1
     assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) == 5000
     status = journal.status()
-    assert status["counts"] == {"tables": 9, "triggers": 8, "indexes": 4}
-    assert status["total_explicit_objects"] == 21
-    assert status["schema_version"] == 3  # P2-R5: a new journal is created at the newest version
+    assert status["counts"] == {"tables": 10, "triggers": 10, "indexes": 5}
+    assert status["total_explicit_objects"] == 25
+    assert status["schema_version"] == 4  # P2-R5: a new journal is created at the newest version
     assert journal.epoch == 1
     source = Path(__file__).resolve().parents[2] / "src" / "rewind"
     for path in source.rglob("*.py"):
@@ -75,7 +75,7 @@ def test_d9_atomic_bootstrap(tmp_path: Path) -> None:
     journal = Journal.open(db)
     assert journal.epoch == 1
     version = journal.connection.execute("SELECT schema_version FROM schema_meta").fetchone()[0]
-    assert version == 3  # P2-R5
+    assert version == 4  # P2-R5
     journal.close()
 
 

@@ -34,9 +34,9 @@ def test_schema_splits_trigger_bodies_and_has_no_pragma() -> None:
     script = load_schema_sql()
     assert "pragma" not in script.lower()
     statements = schema_statements()
-    assert len(statements) == 21
+    assert len(statements) == 25
     triggers = [item for item in statements if item.upper().startswith("CREATE TRIGGER")]
-    assert len(triggers) == 8
+    assert len(triggers) == 10
     adjustment = next(item for item in triggers if "validate_comp_adjustment_insert" in item)
     assert adjustment.count(";") > 1
     assert sqlite3.complete_statement(adjustment)

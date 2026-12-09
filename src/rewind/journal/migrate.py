@@ -7,9 +7,9 @@ against the latest reference, installs the new lease epoch and commits.
 Any failure rolls the whole transaction back; nothing is ever repaired.
 
 The steps are a table keyed by source version. A version 1 journal runs the
-version 1 to 2 statements and then the version 2 to 3 statements in the same
-transaction, so one command always reaches the latest version and no
-intermediate version is ever visible to another connection (UD-25).
+version 1 to 2 statements, then 2 to 3, then 3 to 4 in the same transaction,
+so one command always reaches the latest version and no intermediate version
+is ever visible to another connection (UD-25).
 
 The two tables that change (``schema_meta`` and ``journal_events``) are not
 foreign key parents, so they are rebuilt by renaming the old table away and
@@ -86,6 +86,31 @@ def version_2_to_3_steps(applied_at: str) -> list[Step]:
     return _rebuild_steps(2, 3, applied_at)
 
 
+def version_3_to_4_steps(applied_at: str) -> list[Step]:
+    """The statements that turn a verified version 3 journal into version 4 (Phase 5 spec P5-R6).
+
+    ``schema_meta`` is rebuilt for its new CHECK, ``compensation_events`` is new, and the snapshot trigger is
+    replaced by the set-once version. ``compensation_calls`` is a foreign key parent and is not rebuilt.
+    """
+
+    ddl = _ddl(4)
+    return [
+        Step("ALTER TABLE schema_meta RENAME TO schema_meta_v3"),
+        Step(ddl[("TABLE", "schema_meta")]),
+        Step(
+            "INSERT INTO schema_meta (id, schema_version, applied_at) SELECT id, 4, ? FROM schema_meta_v3",
+            (applied_at,),
+        ),
+        Step("DROP TABLE schema_meta_v3"),
+        Step(ddl[("TABLE", "compensation_events")]),
+        Step(ddl[("INDEX", "idx_compensation_events_parent")]),
+        Step(ddl[("TRIGGER", "prevent_compensation_events_update")]),
+        Step(ddl[("TRIGGER", "prevent_compensation_events_delete")]),
+        Step("DROP TRIGGER prevent_compensation_snapshot_update"),
+        Step(ddl[("TRIGGER", "prevent_compensation_snapshot_update")]),
+    ]
+
+
 def _rebuild_steps(source: int, target: int, applied_at: str) -> list[Step]:
     """Rename ``journal_events`` and ``schema_meta`` away and recreate them from the ``target`` text."""
 
@@ -114,7 +139,7 @@ def _rebuild_steps(source: int, target: int, applied_at: str) -> list[Step]:
 
 # Source version -> the statements from that version to the next one. A journal runs every entry from its own
 # version up to the latest, in one transaction.
-_STEP_TABLE = {1: version_1_to_2_steps, 2: version_2_to_3_steps}
+_STEP_TABLE = {1: version_1_to_2_steps, 2: version_2_to_3_steps, 3: version_3_to_4_steps}
 
 
 def migration_steps(from_version: int, applied_at: str) -> list[Step]:

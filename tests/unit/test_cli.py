@@ -57,7 +57,7 @@ def test_journal_init_verify_and_reports(capsys: pytest.CaptureFixture[str], tmp
     code, out, _err = _run(capsys, "journal", "init", "--db", str(db))
     assert code == 0
     assert "lease_epoch: 1" in out
-    assert "explicit_objects: 21" in out
+    assert "explicit_objects: 25" in out
 
     code, out, _err = _run(capsys, "journal", "verify", "--db", str(db))
     assert code == 0
@@ -67,7 +67,7 @@ def test_journal_init_verify_and_reports(capsys: pytest.CaptureFixture[str], tmp
     assert code == 0
     report = json.loads(out)
     assert report["lease_epoch"] == 3
-    assert report["counts"] == {"tables": 9, "triggers": 8, "indexes": 4}
+    assert report["counts"] == {"tables": 10, "triggers": 10, "indexes": 5}
     assert report["guarantees"]["exactly_once"] is False
 
     code, out, _err = _run(capsys, "report", "schema", "--db", str(db), "--format", "markdown")

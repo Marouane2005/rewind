@@ -19,6 +19,7 @@ from tests.support.crash import Receipts
 REPO = Path(__file__).resolve().parents[2]
 CHAOS = REPO / "benchmarks" / "chaos"
 BASELINE_COMMIT = "6026513"
+PHASE_4_MERGE = "6395c2c"  # the guard below judges what Phase 4 changed; later phases may change src
 
 
 def _used_support_names() -> list[tuple[str, str | None]]:
@@ -199,12 +200,12 @@ def _git(*args: str) -> str | None:
 
 
 def test_p4_14_the_benchmark_adds_nothing_under_src_and_edits_no_existing_test() -> None:
-    if _git("rev-parse", "--verify", f"{BASELINE_COMMIT}^{{commit}}") is None:
+    if any(_git("rev-parse", "--verify", f"{ref}^{{commit}}") is None for ref in (BASELINE_COMMIT, PHASE_4_MERGE)):
         pytest.skip("not a git checkout that contains the Phase 3 baseline commit")
-    diff = _git("diff", BASELINE_COMMIT, "--", "src", "tests/support") or ""
+    diff = _git("diff", BASELINE_COMMIT, PHASE_4_MERGE, "--", "src", "tests/support") or ""
     changed = [x for x in diff.splitlines() if x[:1] in "+-" and not x.startswith(("+++", "---"))]
     assert all("__version__" in line for line in changed), changed  # step 3 may change only this one string
-    status = _git("diff", "--name-status", BASELINE_COMMIT, "--", "tests") or ""
+    status = _git("diff", "--name-status", BASELINE_COMMIT, PHASE_4_MERGE, "--", "tests") or ""
     # The release bump to 0.4.0 changes the two version assertions of the existing release guard (spec 13.2); no other
     # existing test is edited.
     allowed = "M\ttests/unit/test_release_docs.py"

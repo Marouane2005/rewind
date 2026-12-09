@@ -455,12 +455,23 @@ def test_v1_ddl_has_no_pragma_and_the_expected_statement_counts() -> None:
     assert text.count("CREATE INDEX") == 4
 
 
-def test_fresh_journal_keeps_the_21_object_inventory(journal: Journal) -> None:
-    assert _inventory(journal.connection) == {"table": V1_TABLES, "trigger": V1_TRIGGERS, "index": V1_INDEXES}
+def test_fresh_journal_keeps_the_v1_inventory_and_adds_the_v4_objects(journal: Journal) -> None:
+    """The 21 Phase 1 objects are all still there; schema version 4 adds exactly four (P5-R4)."""
+
+    added = {
+        "table": ["compensation_events"],
+        "trigger": ["prevent_compensation_events_delete", "prevent_compensation_events_update"],
+        "index": ["idx_compensation_events_parent"],
+    }
+    found = _inventory(journal.connection)
+    assert found == {
+        kind: sorted([*names, *added[kind]])
+        for kind, names in {"table": V1_TABLES, "trigger": V1_TRIGGERS, "index": V1_INDEXES}.items()
+    }
     status = journal.status()
-    assert status["counts"] == {"tables": 9, "triggers": 8, "indexes": 4}
-    assert status["total_explicit_objects"] == 21
-    assert status["tables"] == V1_TABLES
+    assert status["counts"] == {"tables": 10, "triggers": 10, "indexes": 5}
+    assert status["total_explicit_objects"] == 25
+    assert status["tables"] == sorted([*V1_TABLES, "compensation_events"])
 
 
 def test_seed_rows_and_preserved_table_columns(journal: Journal) -> None:

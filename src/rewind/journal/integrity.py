@@ -8,14 +8,14 @@ from typing import Any
 
 from rewind.errors import JournalCorruptionError, SchemaDefinitionError, UnsupportedSchemaVersionError
 from rewind.journal.canonical import fingerprint_sql
-from rewind.journal.inventory import EXPECTED_INDEXES, EXPECTED_TABLES, EXPECTED_TRIGGERS
+from rewind.journal.inventory import expected_indexes, expected_object_count, expected_tables, expected_triggers
 from rewind.journal.sqlerrors import classify_sqlite_error
 from rewind.journal.sqlsplit import split_sql_statements
 
 # One frozen reference DDL per supported schema version. Version 1 is
-# byte-identical to the Phase 1 schema.sql, version 2 to the Phase 2 schema.sql;
-# version 3 is the current schema.sql.
-SCHEMA_FILES = {1: "schema_v1.sql", 2: "schema_v2.sql", 3: "schema.sql"}
+# byte-identical to the Phase 1 schema.sql, version 2 to the Phase 2 schema.sql,
+# version 3 to the Phase 3 and 4 schema.sql; version 4 is the current schema.sql.
+SCHEMA_FILES = {1: "schema_v1.sql", 2: "schema_v2.sql", 3: "schema_v3.sql", 4: "schema.sql"}
 LATEST_SCHEMA_VERSION = max(SCHEMA_FILES)
 
 
@@ -74,19 +74,20 @@ def _user_objects(conn: sqlite3.Connection) -> list[tuple[str, str, str | None]]
     return [(str(row[0]), str(row[1]), None if row[2] is None else str(row[2])) for row in rows]
 
 
-def assert_expected_inventory(objects: list[tuple[str, str, str | None]]) -> None:
+def assert_expected_inventory(objects: list[tuple[str, str, str | None]], version: int = LATEST_SCHEMA_VERSION) -> None:
     tables = {name for kind, name, _sql in objects if kind == "table"}
     triggers = {name for kind, name, _sql in objects if kind == "trigger"}
     indexes = {name for kind, name, sql in objects if kind == "index" and sql is not None}
-    if tables != EXPECTED_TABLES:
+    if tables != expected_tables(version):
         raise SchemaDefinitionError(f"table inventory mismatch: {sorted(tables)}")
-    if triggers != EXPECTED_TRIGGERS:
+    if triggers != expected_triggers(version):
         raise SchemaDefinitionError(f"trigger inventory mismatch: {sorted(triggers)}")
-    if indexes != EXPECTED_INDEXES:
+    if indexes != expected_indexes(version):
         raise SchemaDefinitionError(f"index inventory mismatch: {sorted(indexes)}")
     explicit = [item for item in objects if item[2] is not None]
-    if len(explicit) != 21:
-        raise SchemaDefinitionError(f"expected 21 explicit schema objects, found {len(explicit)}")
+    count = expected_object_count(version)
+    if len(explicit) != count:
+        raise SchemaDefinitionError(f"expected {count} explicit schema objects, found {len(explicit)}")
 
 
 def build_reference_connection(version: int = LATEST_SCHEMA_VERSION) -> sqlite3.Connection:
@@ -98,7 +99,7 @@ def build_reference_connection(version: int = LATEST_SCHEMA_VERSION) -> sqlite3.
         for statement in schema_statements(version):
             conn.execute(statement)
         objects = _user_objects(conn)
-        assert_expected_inventory(objects)
+        assert_expected_inventory(objects, version)
     except sqlite3.Error as exc:
         conn.close()
         raise SchemaDefinitionError(f"packaged schema failed to build: {exc}") from exc
@@ -144,7 +145,7 @@ def verify_connection(
     live_objects = _user_objects(conn)
     reference_objects = _user_objects(reference)
     try:
-        assert_expected_inventory(reference_objects)
+        assert_expected_inventory(reference_objects, version)
     except SchemaDefinitionError as exc:
         raise JournalCorruptionError(str(exc)) from exc
     if [(kind, name) for kind, name, _sql in live_objects] != [(kind, name) for kind, name, _sql in reference_objects]:
@@ -159,7 +160,7 @@ def verify_connection(
         raise JournalCorruptionError(
             "canonical DDL fingerprint mismatch for: " + ", ".join(details or [str(mismatched)])
         )
-    for table in sorted(EXPECTED_TABLES):
+    for table in sorted(expected_tables(version)):
         if _table_info(conn, table) != _table_info(reference, table):
             raise JournalCorruptionError(f"PRAGMA table_info mismatch for {table}")
         if _foreign_keys(conn, table) != _foreign_keys(reference, table):

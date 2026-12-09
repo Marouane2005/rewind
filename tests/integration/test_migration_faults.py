@@ -13,10 +13,11 @@ from tests.support.launcher import Fault, run_launched
 from tests.support.migration_checks import Snapshot
 from tests.support.v1_fixture import V1Fixture
 
+from rewind.journal.integrity import LATEST_SCHEMA_VERSION as LATEST
 from rewind.journal.migrate import migration_steps
 
 # One transaction takes version 1 to the latest version (Phase 3 UD-25): the v1 to v2 statements, the
-# v2 to v3 statements, then the lease update.
+# v2 to v3 statements, the v3 to v4 statements, then the lease update.
 STEP_COUNT = len(migration_steps(1, "x")) + 1
 STEP_INDEXES = list(range(STEP_COUNT))
 TXN_POINTS: list[tuple[str, int | None]] = [
@@ -97,7 +98,7 @@ def test_p2_72_c_a_final_statement_that_does_not_match_the_reference_is_rejected
     v1_journal: V1Fixture, kind: str
 ) -> None:
     steps = migration_steps(1, "x")
-    # The last matching statement is the version 3 text: an earlier one is replaced again before the check.
+    # The last matching statement is the latest version's text: an earlier one is replaced again before the check.
     index = max(i for i, step in enumerate(steps) if step.sql.lstrip().upper().startswith("CREATE " + kind.upper()))
     old, new = _TAMPERS[kind]
     before = Snapshot(v1_journal)
@@ -159,15 +160,15 @@ def test_p2_65_a_killed_migration_leaves_a_version_1_journal_that_can_be_migrate
     assert "schema_version: 1" in verified.stdout and "migration_required: true" in verified.stdout
     assert snapshots.preserved_digests(db) == before.digests
     assert snapshots.lease_row(db)["epoch"] == epoch + 1
-    assert_valid(db, expect_epoch=epoch + 1)
+    assert_valid(db, expect_epoch=epoch + 1, legacy_compensation_rows=True)
 
     again = run_launched(["journal", "migrate", "--db", db], [CLOCK])  # (3)
     assert again.returncode == 0, again.stderr
-    assert "schema_version: 3" in again.stdout
+    assert f"schema_version: {LATEST}" in again.stdout
     assert f"lease_epoch: {epoch + 2}" in again.stdout
-    snapshots.verify_version(db, 3)
+    snapshots.verify_version(db, LATEST)
     assert snapshots.preserved_digests(db) == before.digests
-    assert_valid(db, expect_epoch=epoch + 2)
+    assert_valid(db, expect_epoch=epoch + 2, legacy_compensation_rows=True)
     leftovers = list(db.parent.glob("*.tmp"))
     if backup_phase:
         assert leftovers, "the interrupted backup left a temporary file"

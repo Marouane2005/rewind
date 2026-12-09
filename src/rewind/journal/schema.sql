@@ -1,6 +1,6 @@
 CREATE TABLE schema_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    schema_version INTEGER NOT NULL CHECK (schema_version = 3),
+    schema_version INTEGER NOT NULL CHECK (schema_version = 4),
     applied_at TEXT NOT NULL
 );
 
@@ -206,6 +206,35 @@ CREATE TABLE operator_resolutions (
     FOREIGN KEY (compensation_id) REFERENCES compensation_calls (compensation_id)
 );
 
+CREATE TABLE compensation_events (
+    event_id INTEGER PRIMARY KEY,
+    compensation_id TEXT NOT NULL,
+    seq INTEGER NOT NULL CHECK (seq >= 1),
+    event_type TEXT NOT NULL CHECK (event_type IN (
+        'COMPENSATION_PLANNED',
+        'COMPENSATION_INTENT_RECORDED',
+        'COMPENSATION_FORWARDED',
+        'COMPENSATION_RESPONSE_OBSERVED',
+        'COMPENSATION_TRANSPORT_LOST',
+        'COMPENSATION_RESTART_IN_DOUBT',
+        'COMPENSATION_RESOLVED',
+        'COMPENSATION_ADJUSTED'
+    )),
+    evidence_kind TEXT CHECK (
+        evidence_kind IS NULL OR evidence_kind IN (
+            'RESPONSE_CONFIRMED', 'EXTERNALLY_RECONCILED', 'TRANSPORT_LOST'
+        )
+    ),
+    outcome TEXT,
+    payload_sha256 TEXT CHECK (payload_sha256 IS NULL OR length(payload_sha256) = 64),
+    amount_minor INTEGER CHECK (amount_minor IS NULL OR amount_minor >= 0),
+    currency_code TEXT CHECK (currency_code IS NULL OR currency_code GLOB '[A-Z][A-Z][A-Z]'),
+    detail TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (compensation_id, seq),
+    FOREIGN KEY (compensation_id) REFERENCES compensation_calls (compensation_id)
+);
+
 CREATE INDEX idx_journal_events_call
     ON journal_events (call_id, tx_id);
 
@@ -218,6 +247,9 @@ CREATE INDEX idx_operator_resolutions_call
 CREATE INDEX idx_tool_calls_business_key
     ON tool_calls (business_key, tx_id)
     WHERE business_key IS NOT NULL;
+
+CREATE INDEX idx_compensation_events_parent
+    ON compensation_events (compensation_id, seq);
 
 CREATE TRIGGER validate_comp_adjustment_insert
 BEFORE INSERT ON compensation_adjustments
@@ -271,6 +303,11 @@ CREATE TRIGGER prevent_compensation_snapshot_update
 BEFORE UPDATE OF target_amount_minor, reversed_amount_minor, remaining_amount_minor,
     currency_code, minor_unit_exponent
 ON compensation_calls
+WHEN OLD.target_amount_minor IS NOT NULL
+  OR OLD.reversed_amount_minor IS NOT NULL
+  OR OLD.remaining_amount_minor IS NOT NULL
+  OR OLD.currency_code IS NOT NULL
+  OR OLD.minor_unit_exponent IS NOT NULL
 BEGIN
     SELECT RAISE(ABORT, 'compensation snapshot columns are immutable');
 END;
@@ -309,4 +346,16 @@ CREATE TRIGGER prevent_operator_resolutions_delete
 BEFORE DELETE ON operator_resolutions
 BEGIN
     SELECT RAISE(ABORT, 'operator_resolutions are append-only');
+END;
+
+CREATE TRIGGER prevent_compensation_events_update
+BEFORE UPDATE ON compensation_events
+BEGIN
+    SELECT RAISE(ABORT, 'compensation_events are append-only');
+END;
+
+CREATE TRIGGER prevent_compensation_events_delete
+BEFORE DELETE ON compensation_events
+BEGIN
+    SELECT RAISE(ABORT, 'compensation_events are append-only');
 END;

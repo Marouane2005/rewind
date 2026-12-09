@@ -103,12 +103,12 @@ def test_p3_04_verify_and_report_schema_open_an_older_journal(fixture: str, requ
 
 
 @pytest.mark.parametrize("name", ["in-doubt", "resolve", "report-reconciliation"])
-def test_p3_05_version_4_is_refused(name: str, tmp_path: Path) -> None:
+def test_p3_05_a_newer_version_is_refused(name: str, tmp_path: Path) -> None:
     db = tmp_path / "journal.sqlite"
-    _make_unsupported(db, 4)
+    _make_unsupported(db, 5)
     before = snapshots.file_sha256(db)
     line = assert_one_line_error(run_cli(*_commands(db)[name]))
-    assert "unsupported schema version 4" in line
+    assert "unsupported schema version 5" in line
     assert snapshots.file_sha256(db) == before
 
 
@@ -419,9 +419,15 @@ def test_p3_47_a_running_holder_makes_each_command_fail_at_once(name: str, db: P
 # --- P3-48: report schema is unchanged -------------------------------------------------------------------
 
 
+# Fields that differ because schema version 4 has four more objects (P5-R4). Nothing else in the report changes.
+_V4_JSON_KEYS = {"schema_version", "counts", "total_explicit_objects", "tables", "triggers", "indexes"}
+_V4_TEXT_KEYS = ("schema_version:", "tables:", "triggers:", "indexes:", "explicit_objects:")
+_V4_MARKDOWN_KEYS = ("| Schema version |", "| Tables |", "| Triggers |", "| Indexes |", "| Explicit objects |")
+
+
 @pytest.mark.parametrize("fmt", ["text", "json", "markdown"])
-def test_p3_48_report_schema_differs_from_phase_2_only_in_schema_version(
-    fmt: str, frozen_phase2_src: Path, tmp_path: Path
+def test_p3_48_report_schema_differs_from_phase_4_only_in_the_schema_fields(
+    fmt: str, frozen_phase4_src: Path, tmp_path: Path
 ) -> None:
     from tests.support.v1_fixture import run_frozen
 
@@ -432,12 +438,12 @@ def test_p3_48_report_schema_differs_from_phase_2_only_in_schema_version(
         "import sys; sys.path.insert(0, sys.argv[1]); from rewind.cli import main; "
         "raise SystemExit(main(['journal', 'init', '--db', sys.argv[2]]))"
     )
-    assert run_frozen(frozen_phase2_src, script, str(old_db)).returncode == 0
+    assert run_frozen(frozen_phase4_src, script, str(old_db)).returncode == 0
     assert run_cli("journal", "init", "--db", new_db).returncode == 0
     report = script.replace(
         "['journal', 'init', '--db', sys.argv[2]]", f"['report', 'schema', '--db', sys.argv[2], '--format', '{fmt}']"
     )
-    old = run_frozen(frozen_phase2_src, report, str(old_db))
+    old = run_frozen(frozen_phase4_src, report, str(old_db))
     new = run_cli("report", "schema", "--db", new_db, "--format", fmt)
     assert old.returncode == 0 and new.returncode == 0, (old.stderr, new.stderr)
 
@@ -446,19 +452,20 @@ def test_p3_48_report_schema_differs_from_phase_2_only_in_schema_version(
 
     if fmt == "json":
         left, right = json.loads(old.stdout), json.loads(new.stdout)
-        assert left.pop("schema_version") == 2 and right.pop("schema_version") == 3
+        assert left["schema_version"] == 3 and right["schema_version"] == 4
+        for key in _V4_JSON_KEYS:
+            left.pop(key)
+            right.pop(key)
         assert normal(json.dumps(left, sort_keys=True), old_db.parent) == normal(
             json.dumps(right, sort_keys=True), new_db.parent
         )
     else:
-        expected = {
-            "text": ("schema_version: 2", "schema_version: 3"),
-            "markdown": ("| Schema version | 2 |", "| Schema version | 3 |"),
-        }[fmt]
-        assert expected[0] in old.stdout.splitlines() and expected[1] in new.stdout.splitlines()
-        lines_old = [x for x in old.stdout.splitlines() if x != expected[0]]
-        lines_new = [x for x in new.stdout.splitlines() if x != expected[1]]
-        assert lines_old == lines_new
+        keys = _V4_TEXT_KEYS if fmt == "text" else _V4_MARKDOWN_KEYS
+        lines_old = [x for x in old.stdout.splitlines() if not x.startswith(keys)]
+        lines_new = [x for x in new.stdout.splitlines() if not x.startswith(keys)]
+        assert len(lines_old) == len(old.stdout.splitlines()) - len(keys)
+        assert len(lines_new) == len(new.stdout.splitlines()) - len(keys)
+        assert [normal(x, old_db.parent) for x in lines_old] == [normal(x, new_db.parent) for x in lines_new]
 
 
 # --- P3-49: the guarantees are denied everywhere ----------------------------------------------------------

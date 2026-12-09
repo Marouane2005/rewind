@@ -64,7 +64,7 @@ facts = {
     "leftover_old_tables": [n for n in snapshots.object_names(db) if n.endswith(("_v1", "_v2"))],
 }
 snapshots.verify_version(db, version)
-assert_valid(db, expect_epoch=epoch)
+assert_valid(db, expect_epoch=epoch, legacy_compensation_rows=True)
 backups = [mount / name for name in facts["backups"]]
 for backup in backups:
     snapshots.verify_version(backup, version)

@@ -173,10 +173,11 @@ def test_p3_58_checker_reports_exactly_the_expected_invariants(name: str, templa
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         conn.close()
-    found = violations(db)
+    # I17 to I24 (Phase 5) judge compensation rows; this test is about I13 to I16, which never do.
+    found = violations(db, legacy_compensation_rows=True)
     assert found == {(inv, BAD) for inv in expected}
     if expected:
         with pytest.raises(InvariantViolation):
-            assert_valid(db)
+            assert_valid(db, legacy_compensation_rows=True)
     else:
-        assert_valid(db)
+        assert_valid(db, legacy_compensation_rows=True)

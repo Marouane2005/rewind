@@ -43,6 +43,28 @@ EXPECTED_INDEXES = frozenset(
     }
 )
 
+# Objects added by schema version 4 (Phase 5 spec P5-R4). Versions 1 to 3 keep the 21-object inventory above.
+V4_TABLES = frozenset({"compensation_events"})
+V4_TRIGGERS = frozenset({"prevent_compensation_events_update", "prevent_compensation_events_delete"})
+V4_INDEXES = frozenset({"idx_compensation_events_parent"})
+
+
+def expected_tables(version: int) -> frozenset[str]:
+    return EXPECTED_TABLES | V4_TABLES if version >= 4 else EXPECTED_TABLES
+
+
+def expected_triggers(version: int) -> frozenset[str]:
+    return EXPECTED_TRIGGERS | V4_TRIGGERS if version >= 4 else EXPECTED_TRIGGERS
+
+
+def expected_indexes(version: int) -> frozenset[str]:
+    return EXPECTED_INDEXES | V4_INDEXES if version >= 4 else EXPECTED_INDEXES
+
+
+def expected_object_count(version: int) -> int:
+    return len(expected_tables(version)) + len(expected_triggers(version)) + len(expected_indexes(version))
+
+
 PROPOSED_TABLES = frozenset({"transactions", "proxy_sessions"})
 PROPOSED_INDEXES = EXPECTED_INDEXES
 

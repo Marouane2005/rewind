@@ -453,7 +453,13 @@ def resolve_step(ctx: Instance) -> None:
     }
     ctx.steps["reconciliation"] = observed
     ctx.expect(observed == recorded, f"reconciliation totals {observed} differ from the recorded decisions {recorded}")
-    guarantees = {"automatic_retry": False, "compensation_execution": False, "exactly_once": False}
+    # Phase 5 (P5-R17): compensation runs only on an explicit operator command, never automatically.
+    guarantees = {
+        "automatic_compensation": False,
+        "automatic_retry": False,
+        "compensation_execution": "operator-run",
+        "exactly_once": False,
+    }
     ctx.expect(report["guarantees"] == guarantees, "the reconciliation report's guarantees block changed")
 
 

@@ -148,3 +148,44 @@ def counts(db: Path) -> tuple[int, int, int, int]:
         rows(db, "SELECT COUNT(*) FROM operator_resolutions")[0][0],
         rows(db, "SELECT COUNT(*) FROM compensation_adjustments")[0][0],
     )
+
+
+# --- rows in a chosen state, built through the Journal API (no upstream) --------------------------------------
+
+
+def _planned(journal: Journal, env: CompEnv, contract_block: dict[str, Any] | None = None) -> str:
+    contract = h13.load(env.block if contract_block is None else contract_block)
+    source = json.loads(env.source.read_text())
+    return journal.plan_compensation(contract, call_id=env.call_id, tx_id=env.tx_id, source=source).compensation_id
+
+
+def make_in_doubt(env: CompEnv) -> str:
+    """Plan, record the intent and the forward, then lose the transport: ``COMPENSATION_IN_DOUBT``."""
+
+    with Journal.open(env.db) as journal:
+        comp_id = _planned(journal, env)
+        request = rows(env.db, "SELECT payload_sha256 FROM compensation_events WHERE compensation_id = ?", comp_id)[0][
+            0
+        ]
+        journal.record_compensation_intent(comp_id, request)
+        journal.record_compensation_forwarded(comp_id)
+        journal.record_compensation_transport_lost(comp_id)
+    return comp_id
+
+
+def make_outcome(env: CompEnv, reversed_minor: int | None, state: str) -> str:
+    """Plan and dispatch, then record an observed outcome (``reversed_minor`` is None for a non-monetary row)."""
+
+    from rewind.compensation.classify import Classification
+
+    with Journal.open(env.db) as journal:
+        comp_id = _planned(journal, env)
+        request = rows(env.db, "SELECT payload_sha256 FROM compensation_events WHERE compensation_id = ?", comp_id)[0][
+            0
+        ]
+        journal.record_compensation_intent(comp_id, request)
+        journal.record_compensation_forwarded(comp_id)
+        target = rows(env.db, "SELECT amount_minor FROM compensation_events WHERE compensation_id = ?", comp_id)[0][0]
+        remaining = None if reversed_minor is None else target - reversed_minor
+        journal.record_compensation_outcome(comp_id, Classification(state, reversed_minor, remaining), "c" * 64)
+    return comp_id

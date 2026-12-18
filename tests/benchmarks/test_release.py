@@ -66,7 +66,7 @@ def test_p4_70_ci_lints_the_benchmark_path() -> None:
 
 
 def test_p4_71_version_is_the_current_release_in_both_places() -> None:
-    """Was 0.4.0 at the Phase 4 release; then 0.5.0 (P5-72); the Phase 6 release (0.6.0) updates the expected string (P6-12)."""
+    """Was 0.4.0 at the Phase 4 release, then 0.5.0 (P5-72); the 0.6.0 release updates the string (P6-12)."""
 
     meta = _pyproject()["project"]
     assert meta["version"] == "0.6.0"  # type: ignore[index]

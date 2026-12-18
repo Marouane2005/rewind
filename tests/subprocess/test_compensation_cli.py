@@ -228,7 +228,7 @@ def test_p5_35_error_and_is_error_are_failed_and_an_unmatched_result_is_in_doubt
 # --- run: unobserved means in doubt -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["silent", "exit", "garbage", "late"])
+@pytest.mark.parametrize("mode", ["silent", "exit", "garbage", "late", "deep"])
 def test_p5_36_an_unobserved_response_leaves_the_compensation_in_doubt(tmp_path: Path, mode: str) -> None:
     env = cc.make_env(tmp_path)
     comp_id = cc.plan_id(env)
@@ -319,6 +319,22 @@ def test_p5_38_failures_before_the_intent_leave_the_row_undispatched(tmp_path: P
         assert cc.event_types(env.db, comp_id) == ["COMPENSATION_PLANNED"], name
         assert _tool_receipts(env) == [], name
         assert_valid(env.db)
+
+
+def test_p5_38_a_request_larger_than_the_frame_limit_is_refused_before_the_intent(tmp_path: Path) -> None:
+    """Review fix: a request that cannot be framed is never sent, so it must not leave the row in doubt."""
+
+    env = cc.make_env(tmp_path, input_value={"sku": "w" * 5000, "amount_minor": 1000})
+    comp_id = cc.plan_id(env)
+    completed = cc.run(env, comp_id, "reply", "--max-frame-bytes", "4096")
+    assert_one_line_error(completed)
+    assert "frame" in completed.stderr
+    row = cc.comp_row(env.db, comp_id)
+    assert (row["state"], row["dispatch_recorded"]) == ("COMPENSATION_PLANNED", 0)
+    assert cc.event_types(env.db, comp_id) == ["COMPENSATION_PLANNED"]
+    assert _tool_receipts(env) == []
+    assert cc.run(env, comp_id, "reply").returncode == 0, "the refusal changed nothing; a normal run still works"
+    assert_valid(env.db)
 
 
 @pytest.mark.parametrize("value", ["0", "600001", "-5", "abc"])

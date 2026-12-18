@@ -143,7 +143,12 @@ class _Upstream:
 
     async def wait_for_response(self, request_id: str, deadline: float) -> dict[str, Any]:
         while True:
-            kind, value = parse_frame(await self.next_payload(deadline))
+            payload = await self.next_payload(deadline)
+            try:
+                kind, value = parse_frame(payload)
+            except RecursionError:
+                # Valid JSON nested deeper than the interpreter can decode: unreadable, so not observed.
+                raise ResponseLost("the upstream sent a frame nested too deeply to read") from None
             if kind == "response":
                 if value.get("id") == request_id:
                     return value  # type: ignore[no-any-return]
@@ -225,23 +230,35 @@ async def run_compensation(
     upstream = await _Upstream.start(command, environment, config.max_frame_bytes)
     try:
         await _handshake(upstream, prepared.request.name, config)
+        request_id = f"__rewind_comp_{uuid.uuid4()}"
+        request = {"jsonrpc": "2.0", "id": request_id, "method": "tools/call", "params": prepared.request.params}
+        if encode_frame(request, config.max_frame_bytes) is None:
+            # A request that cannot be framed would never be sent; refuse before the intent rather than leave
+            # a compensation in doubt that certainly did not leave the process.
+            raise CompensationRefusedError(
+                "the compensating request is larger than --max-frame-bytes; nothing was recorded or sent"
+            )
         # Intent before forward (P5-R10 step 4). A refusal or write error here is an exception: nothing was sent.
         journal.record_compensation_intent(prepared.compensation_id, prepared.request.request_sha256)
-        return await _dispatch(journal, prepared, upstream, config, log)
+        return await _dispatch(journal, prepared, upstream, request, config, log)
     finally:
         await upstream.close(config.shutdown_grace_ms)
 
 
 async def _dispatch(
-    journal: Journal, prepared: PreparedRun, upstream: _Upstream, config: RunnerConfig, log: Callable[[str], None]
+    journal: Journal,
+    prepared: PreparedRun,
+    upstream: _Upstream,
+    request: dict[str, Any],
+    config: RunnerConfig,
+    log: Callable[[str], None],
 ) -> RunResult:
     compensation_id = prepared.compensation_id
     try:
         journal.record_compensation_forwarded(compensation_id)
     except (sqlite3.Error, RewindError):
         return _lost(journal, compensation_id, "the forwarded record could not be written; nothing was sent", log)
-    request_id = f"__rewind_comp_{uuid.uuid4()}"
-    request = {"jsonrpc": "2.0", "id": request_id, "method": "tools/call", "params": prepared.request.params}
+    request_id = str(request["id"])
     if not await upstream.send(request):
         return _lost(journal, compensation_id, "the request could not be confirmed as written", log)
     try:
@@ -250,14 +267,19 @@ async def _dispatch(
         return _lost(journal, compensation_id, str(exc), log)
     kind = "result" if "result" in reply else "error"
     body = reply[kind]
-    classification = classify_response(
-        prepared.block,
-        {kind: body},
-        input_value=prepared.input_value,
-        target_amount_minor=prepared.request.target_amount_minor,
-    )
     try:
-        journal.record_compensation_outcome(compensation_id, classification, canonical_sha256(body))
+        classification = classify_response(
+            prepared.block,
+            {kind: body},
+            input_value=prepared.input_value,
+            target_amount_minor=prepared.request.target_amount_minor,
+        )
+        body_sha256 = canonical_sha256(body)
+    except RecursionError:
+        # A reply that cannot be classified and hashed cannot be recorded as evidence: not observed.
+        return _lost(journal, compensation_id, "the reply was too deeply nested to classify and record", log)
+    try:
+        journal.record_compensation_outcome(compensation_id, classification, body_sha256)
     except (sqlite3.Error, RewindError):
         # The write is not retried (spec section 9). The reply was observed but is not durable, so it counts as lost.
         return _lost(journal, compensation_id, "the outcome could not be recorded", log)

@@ -23,6 +23,7 @@ PROTOCOL = "2025-11-25"
 #   reply    send the result (default result: status "cancelled")      error    send a JSON-RPC error
 #   silent   never reply                                               exit     exit while the call is pending
 #   garbage  send a line that is not JSON, then nothing                 late     reply only after stdin closes
+#   deep     send a reply whose result nests 100000 arrays deep (valid JSON, about 200 KB, under the frame limit)
 # REWIND_FAKE_EXTRA_TOOLS lists extra tool names for tools/list; REWIND_FAKE_INIT_FAIL makes initialize fail.
 DEFAULT_COMP_RESULT = {
     "content": [{"type": "text", "text": "ok"}],
@@ -207,6 +208,11 @@ def main() -> int:
             elif comp_mode == "garbage":
                 with write_lock:
                     sys.stdout.buffer.write(b"this is not json{\n")
+                    sys.stdout.buffer.flush()
+            elif comp_mode == "deep":
+                head = b'{"jsonrpc": "2.0", "id": ' + json.dumps(request_id).encode() + b', "result": '
+                with write_lock:
+                    sys.stdout.buffer.write(head + b"[" * 100000 + b"]" * 100000 + b"}\n")
                     sys.stdout.buffer.flush()
             elif comp_mode == "late":
                 late_replies.append(request_id)

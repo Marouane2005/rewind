@@ -175,6 +175,9 @@ def _i22(conn: sqlite3.Connection, add: Add, row: Event, events: list[Event]) ->
     adjusted = [e for e in events if e["event_type"] == "COMPENSATION_ADJUSTED"]
     if [a[0] for a in adjustments] != [e["amount_minor"] for e in adjusted]:
         add("I22")
+    # Adjustment rows have no evidence column, so the evidence lives on the paired event and must be valid.
+    if any(e["evidence_kind"] not in _EVIDENCE for e in adjusted):
+        add("I22")
     if adjustments and row["state"] != "COMPENSATION_PARTIAL":
         add("I22")
     if adjustments and (row["target_amount_minor"] is None or adjustments[-1][1] > row["target_amount_minor"]):
@@ -187,6 +190,16 @@ def _i23(conn: sqlite3.Connection, add: Add, row: Event, events: list[Event]) ->
         (row["compensation_id"],),
     ).fetchall()
     resolved = [e for e in events if e["event_type"] == "COMPENSATION_RESOLVED"]
+    for index, event in enumerate(events):
+        # A resolution belongs to a compensation that was in doubt at that point (P5-R20): the event before it
+        # left the row COMPENSATION_IN_DOUBT (a lost or restarted dispatch, an unclassified reply, ACCEPTED_UNKNOWN).
+        if event["event_type"] == "COMPENSATION_RESOLVED":
+            before = events[index - 1] if index > 0 else None
+            if before is None or (
+                before["event_type"] not in ("COMPENSATION_TRANSPORT_LOST", "COMPENSATION_RESTART_IN_DOUBT")
+                and before["outcome"] != "COMPENSATION_IN_DOUBT"
+            ):
+                add("I23")
     if len(resolutions) != len(resolved):
         add("I23")
         return

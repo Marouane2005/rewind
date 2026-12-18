@@ -122,6 +122,45 @@ PLANTS: dict[str, tuple[str, Callable[[sqlite3.Connection, str], None]]] = {
 }
 
 
+# Review fix: what P5-R20 says I22 and I23 check beyond pairing. Each entry is (invariant, key, plant).
+EXTRA_PLANTS: dict[str, tuple[str, str, Callable[[sqlite3.Connection, str], None]]] = {
+    "i22-adjusted-event-without-evidence": (
+        "I22",
+        "{comp}",
+        _sql(
+            "INSERT INTO compensation_adjustments (compensation_id, currency_code, adjustment_amount_minor, "
+            "cumulative_reversed_minor, remaining_after_minor, created_at) "
+            f"VALUES ('{{comp}}', 'EUR', 100, 600, 400, '{T}')",
+            "INSERT INTO compensation_events (compensation_id, seq, event_type, outcome, amount_minor, currency_code, "
+            f"created_at) VALUES ('{{comp}}', 6, 'COMPENSATION_ADJUSTED', 'COMPENSATION_PARTIAL', 100, 'EUR', '{T}')",
+        ),
+    ),
+    "i23-resolution-after-a-terminal-outcome": (
+        "I23",
+        "{comp}",
+        _sql(
+            "INSERT INTO operator_resolutions (call_id, tx_id, compensation_id, decision, evidence, note, created_at) "
+            f"VALUES ('c-1', '{h12.TX}', '{{comp}}', 'COMP_CONFIRMED_COMPLETE', 'EXTERNALLY_RECONCILED', 'n', '{T}')",
+            "INSERT INTO compensation_events (compensation_id, seq, event_type, evidence_kind, outcome, created_at) "
+            f"VALUES ('{{comp}}', 6, 'COMPENSATION_RESOLVED', 'EXTERNALLY_RECONCILED', 'COMPENSATION_COMPLETE', '{T}')",
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(EXTRA_PLANTS))
+def test_p5_58_i22_evidence_and_i23_position_are_detected(name: str, base: tuple[Path, str]) -> None:
+    db, comp = base
+    invariant, key, plant = EXTRA_PLANTS[name]
+    conn = sqlite3.connect(db, isolation_level=None)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        plant(conn, comp)
+    finally:
+        conn.close()
+    assert (invariant, (key.replace("{comp}", comp),)) in violations(db)
+
+
 @pytest.mark.parametrize("invariant", sorted(PLANTS))
 def test_p5_58_each_plant_is_detected(invariant: str, base: tuple[Path, str]) -> None:
     db, comp = base

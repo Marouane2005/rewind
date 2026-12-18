@@ -11,7 +11,13 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from tests.integration.test_invariant_checker_v4 import _PLAN_EVENT, PLANTS, _extra_row, base  # noqa: F401
+from tests.integration.test_invariant_checker_v4 import (  # noqa: F401
+    _PLAN_EVENT,
+    EXTRA_PLANTS,
+    PLANTS,
+    _extra_row,
+    base,
+)
 from tests.support import comp_calls as h12
 from tests.support import snapshots
 from tests.support.cli import run_cli
@@ -80,6 +86,22 @@ def test_p5_50_to_57_verify_reports_each_planted_invariant(invariant: str, base:
     after = {table: snapshots.table_digest(snapshots.ro_connect(db), table) for table in snapshots.PRESERVED_TABLES}
     assert after == before
     assert snapshots.lease_row(db)["epoch"] == epoch + 1
+
+
+@pytest.mark.parametrize("name", sorted(EXTRA_PLANTS))
+def test_p5_55_p5_56_verify_reports_i22_evidence_and_i23_position(name: str, base: tuple[Path, str]) -> None:  # noqa: F811
+    db, comp = base
+    invariant, _key, plant = EXTRA_PLANTS[name]
+    conn = sqlite3.connect(db, isolation_level=None)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        plant(conn, comp)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    completed = run_cli("journal", "verify", "--db", db)
+    assert completed.returncode == 0, completed.stderr
+    assert any(inv == invariant and c == comp for inv, _c, _t, c in FINDING.findall(completed.stdout)), completed.stdout
 
 
 def test_p5_57_verify_reports_two_live_compensations_of_one_call(base: tuple[Path, str]) -> None:  # noqa: F811

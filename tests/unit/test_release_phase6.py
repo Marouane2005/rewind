@@ -329,3 +329,24 @@ def test_p6_12_no_forbidden_term_in_the_new_release_files() -> None:
         if FORBIDDEN.search(line)
     ]
     assert hits == []
+
+
+PHASE_5_MERGE = "236f9f1"
+
+
+def test_p6_11_every_earlier_test_file_changed_by_phase_6_is_named_in_the_acceptance_record() -> None:
+    def git(*args: str) -> str | None:
+        try:
+            done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        return done.stdout
+
+    if git("rev-parse", "--verify", f"{PHASE_5_MERGE}^{{commit}}") is None:
+        pytest.skip("not a git checkout that contains the Phase 5 merge commit")
+    status = git("diff", "--name-status", PHASE_5_MERGE, "--", "tests") or ""
+    changed = [line.split("\t")[-1] for line in status.splitlines() if line.startswith("M\t")]
+    changed = [path for path in changed if Path(path).name.startswith("test_")]
+    assert changed, "Phase 6 updated earlier version pins (spec section 5); the diff should show them"
+    section = _section(_text(ACCEPTANCE), "## Changes to earlier tests")
+    assert [path for path in changed if path not in section] == []

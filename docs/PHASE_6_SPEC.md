@@ -61,6 +61,8 @@ Out of scope: any new journal state, schema version or command; Streamable HTTP;
 - A deeply nested downstream frame now gets `-32700`; before, the exception escaped the frame handler. A deeply nested upstream frame now goes through the fatal-upstream path.
 - The compensation runner's "nested too deeply" message for a deep upstream reply becomes the generic "malformed frame" message; the outcome (`COMPENSATION_IN_DOUBT`, exit 1) is unchanged.
 - Tests that pinned version 0.5.0 (`test_release_docs.py`, `test_release_phase5.py`, `tests/benchmarks/test_release.py`) expect 0.6.0.
+- P5-72 compared the Phase 4 merge with the working tree, so any later change to an earlier test file failed it. It now compares the Phase 4 merge (`6395c2c`) with the Phase 5 merge (`236f9f1`), the range Phase 5 is about; P6-11 checks the Phase 6 changes the same way.
+- `tests/integration/test_session_lifecycle.py` gains the P6-03 tests; no existing test in it changes.
 
 ## 6. Why not 1.0.0
 

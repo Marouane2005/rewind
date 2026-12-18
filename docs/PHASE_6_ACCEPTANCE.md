@@ -4,7 +4,7 @@ Phase 6 is release readiness (version 0.6.0). This record states what was run an
 
 ## How to read this record
 
-Results were produced on Linux only. Each local result cell gives the platform, Python, SQLite and commit of the run and counts the pytest items whose function name starts with the id (`test_p6_03_...`). The final run used commit da70547 (after the step 2 review fixes) with this record present in the working tree; the record is committed in the next commit, which changes only this file. P6-11 reads this file, so it could not run without it. macOS (arm64 and x86_64) and Python 3.11 and 3.12 were not run here: their cells say `see the PR's CI run` (the Phase 6 pull request). A skipped test is a skip, not a pass.
+Results were produced on Linux only. Each local result cell gives the platform, Python, SQLite and commit of the run and counts the pytest items whose function name starts with the id (`test_p6_03_...`). The final run used commit da70547 (after the step 2 review fixes) with this record present in the working tree; the record is committed in the next commit (1298e11), which changes only this file and the measured runtime in the README; a later docs commit changes only this sentence. P6-11 reads this file, so it could not run without it. macOS (arm64 and x86_64) and Python 3.11 and 3.12 were not run here: their cells say `see the PR's CI run` (the Phase 6 pull request). A skipped test is a skip, not a pass.
 
 ## Checks run on the final commit
 

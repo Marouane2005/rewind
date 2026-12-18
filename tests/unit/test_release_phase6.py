@@ -39,9 +39,7 @@ def dist(tmp_path_factory: pytest.TempPathFactory) -> Path:
         pytest.skip("the build package is not installed; the CI package job builds the sdist and wheel")
     # A copy without build/ or *.egg-info: a stale build/lib from an earlier build must not mask missing package data.
     source = tmp_path_factory.mktemp("source") / "rewind"
-    leftovers = shutil.ignore_patterns(
-        ".git", ".venv", "build", "dist", "*.egg-info", "__pycache__", ".*_cache", ".claude"
-    )
+    leftovers = shutil.ignore_patterns(".*", "build", "dist", "*.egg-info", "__pycache__")
     shutil.copytree(ROOT, source, ignore=leftovers)
     out = tmp_path_factory.mktemp("dist")
     done = subprocess.run(

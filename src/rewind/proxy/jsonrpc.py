@@ -71,7 +71,8 @@ def parse_frame(payload: bytes) -> tuple[str, Any]:
     try:
         text = payload.decode("utf-8")
         message = json.loads(text, parse_constant=_reject_constant)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        # RecursionError: valid JSON nested deeper than the decoder can read. It was not decoded (UD-60).
         return "parse", None
     if isinstance(message, list):
         return "batch", message

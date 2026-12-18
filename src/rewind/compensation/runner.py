@@ -144,11 +144,7 @@ class _Upstream:
     async def wait_for_response(self, request_id: str, deadline: float) -> dict[str, Any]:
         while True:
             payload = await self.next_payload(deadline)
-            try:
-                kind, value = parse_frame(payload)
-            except RecursionError:
-                # Valid JSON nested deeper than the interpreter can decode: unreadable, so not observed.
-                raise ResponseLost("the upstream sent a frame nested too deeply to read") from None
+            kind, value = parse_frame(payload)  # a frame too deep to decode is "parse": malformed, not observed
             if kind == "response":
                 if value.get("id") == request_id:
                     return value  # type: ignore[no-any-return]

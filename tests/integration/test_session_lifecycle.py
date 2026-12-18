@@ -326,3 +326,42 @@ def test_server_request_round_trip(tmp_path: Path) -> None:
         assert io.upstream[-1] == reply
 
     _run(tmp_path, scenario)
+
+
+DEEP_FRAME = b"[" * 100_000 + b"]" * 100_000  # valid JSON, 200 KB, deeper than the decoder can recurse
+
+
+def test_p6_03_parse_frame_classifies_a_too_deep_frame_as_parse() -> None:
+    """P6-03: a frame nested deeper than the decoder can read is a parse error, never an exception."""
+
+    from rewind.proxy.jsonrpc import parse_frame
+
+    assert parse_frame(DEEP_FRAME) == ("parse", None)
+    assert parse_frame(b'{"a":' * 50_000 + b"1" + b"}" * 50_000) == ("parse", None)
+
+
+def test_p6_03_a_too_deep_downstream_frame_gets_a_parse_error_and_the_session_goes_on(tmp_path: Path) -> None:
+    async def scenario(session: ProxySession, io: MemoryIO, journal: Journal) -> None:
+        await session.handle_downstream_frame(DEEP_FRAME)
+        assert io.downstream[-1]["error"]["code"] == -32700
+        assert io.downstream[-1]["id"] is None
+        assert io.upstream == []
+        assert _rows(journal) == []
+        await session.handle_downstream_frame(_call(1))
+        assert io.upstream[-1]["id"] == 1
+        assert _rows(journal) == [("1", "FORWARDED")]
+
+    _run(tmp_path, scenario)
+
+
+def test_p6_03_a_too_deep_upstream_frame_is_malformed_and_leaves_the_call_in_doubt(tmp_path: Path) -> None:
+    async def scenario(session: ProxySession, io: MemoryIO, journal: Journal) -> None:
+        await session.handle_downstream_frame(_call(1))
+        await session.handle_upstream_frame(DEEP_FRAME)
+        assert io.downstream[-1]["error"]["code"] == -32013
+        assert io.downstream[-1]["id"] == 1
+        assert _rows(journal) == [("1", "IN_DOUBT")]
+        assert session.exit_code == 1
+        assert sum(1 for item in io.upstream if item.get("id") == 1) == 1  # never re-sent
+
+    _run(tmp_path, scenario)

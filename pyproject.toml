@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rewind"
-version = "0.4.0"
-description = "Transactional recovery and reconciliation proxy for MCP agents: stdio proxy with a durable journal (versioned, fenced SQLite)."
+version = "0.5.0"
+description = "Transactional recovery and reconciliation proxy for MCP agents: stdio proxy with a durable journal (versioned, fenced SQLite) and operator-run verified compensation."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

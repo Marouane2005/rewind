@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from rewind import MCP_PROTOCOL_VERSION, __version__
+from rewind.cli_common import HELP_FLAGS, parse, parse_environment, safe_stdout, stderr
+from rewind.cli_compensation import compensation, print_compensations
 from rewind.constants import (
     DEFAULT_DISCOVERY_TIMEOUT_MS,
     DEFAULT_MAX_DISCOVERY_PAGES,
@@ -29,7 +31,10 @@ from rewind.proxy.session import ProxyConfig, ProxySession, SessionIO
 from rewind.proxy.stdio import ByteReader, ByteWriter, open_reader, open_writer
 from rewind.reporting import escape_text, render_in_doubt, render_reconciliation, render_report
 
-_HELP_FLAGS = frozenset({"-h", "--help"})
+_HELP_FLAGS = HELP_FLAGS
+_parse = parse
+_stderr = stderr
+_safe_stdout = safe_stdout
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         "proxy": _proxy,
         "journal": _journal,
         "report": _report,
+        "compensation": compensation,
         "contract": _contract,
         "fs": _fs,
     }
@@ -64,18 +70,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except KeyboardInterrupt:
         return 1
-
-
-def _parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace | int:
-    """Parse ``argv``; return an exit code instead of raising ``SystemExit``.
-
-    ``--help`` exits 0 and a usage error exits 2, as argparse intends.
-    """
-
-    try:
-        return parser.parse_args(argv)
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 2
 
 
 def _proxy_parser() -> argparse.ArgumentParser:
@@ -128,21 +122,9 @@ def _proxy(argv: list[str]) -> int:
     if options.discovery_timeout_ms < 1 or options.max_discovery_pages < 1:
         _stderr("invalid discovery limit")
         return 2
-    if options.env and not options.replace_env:
-        _stderr("--env requires --replace-env and does not merge")
-        return 2
-    environment: dict[str, str] | None = None
-    if options.replace_env:
-        environment = {}
-        for item in options.env:
-            if "=" not in item:
-                _stderr("--env values must be KEY=VALUE")
-                return 2
-            key, value = item.split("=", 1)
-            if not key:
-                _stderr("--env key is empty")
-                return 2
-            environment[key] = value
+    environment = parse_environment(options.replace_env, options.env)
+    if isinstance(environment, int):
+        return environment
     contract = load_contract(options.contract)
     journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=True, quick_check=True)
     try:
@@ -153,6 +135,10 @@ def _proxy(argv: list[str]) -> int:
         journal.close()
         raise
     _stderr(f"restart classification: {classified} row(s) set to IN_DOUBT")
+    if journal.compensations_classified:
+        _stderr(
+            f"restart classification: {journal.compensations_classified} compensation(s) set to COMPENSATION_IN_DOUBT"
+        )
     config = ProxyConfig(
         max_frame_bytes=options.max_frame_bytes,
         shutdown_grace_ms=options.shutdown_grace_ms,
@@ -264,7 +250,7 @@ def _journal(argv: list[str]) -> int:
         description=(
             "Create or adopt (init), verify, or migrate (migrate) a journal. Each takes the single-writer lease; "
             "opening an existing journal increments the fencing epoch. migrate upgrades a schema version 1 "
-            "or 2 journal to the latest version (3) after writing a backup next to it; it never downgrades. "
+            "to 3 journal to the latest version (4) after writing a backup next to it; it never downgrades. "
             "'rewind journal in-doubt' and 'rewind journal resolve' list and record operator decisions about "
             "IN_DOUBT calls; run 'rewind journal in-doubt --help' or 'rewind journal resolve --help'."
         ),
@@ -318,17 +304,25 @@ def _report(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="rewind report",
         description=(
-            "Print a schema report (schema) or the reconciliation of IN_DOUBT calls (reconciliation) for an "
-            "existing journal. Opening it takes the single-writer lease and increments the epoch."
+            "Print a schema report (schema), the reconciliation of IN_DOUBT calls (reconciliation) or the "
+            "compensations (compensation) for an existing journal. Opening it takes the single-writer lease and "
+            "increments the epoch."
         ),
     )
-    parser.add_argument("action", choices=("schema", "reconciliation"))
+    parser.add_argument("action", choices=("schema", "reconciliation", "compensation"))
     parser.add_argument("--db", required=True, type=Path, help="SQLite journal path")
     parser.add_argument("--allow-tmpfs", action="store_true", help="allow a tmpfs database directory")
     parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    parser.add_argument("--call", default=None, metavar="CALL_ID", help="compensation report: one call (needs --tx)")
+    parser.add_argument("--tx", default=None, metavar="TX_ID", help="compensation report: its transaction")
     options = _parse(parser, argv)
     if isinstance(options, int):
         return options
+    if options.action != "compensation" and (options.call is not None or options.tx is not None):
+        _stderr("--call and --tx apply only to 'report compensation'")
+        return 2
+    if options.action == "compensation":
+        return print_compensations(options)
     if options.action == "reconciliation":
         return _reconciliation(options)
     journal = Journal.open(options.db, allow_tmpfs=options.allow_tmpfs, create=False, allow_older=True)
@@ -432,14 +426,6 @@ def _resolve(argv: list[str]) -> int:
     return 0
 
 
-def _safe_stdout() -> None:
-    """Never fail on a character the terminal encoding lacks; the reports escape what is unsafe to show."""
-
-    reconfigure = getattr(sys.stdout, "reconfigure", None)
-    if reconfigure is not None:
-        reconfigure(errors="backslashreplace")
-
-
 def _contract(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="rewind contract", description="Validate a contract YAML file.")
     parser.add_argument("action", choices=("validate",))
@@ -468,10 +454,6 @@ def _fs(argv: list[str]) -> int:
     return 0
 
 
-def _stderr(message: str) -> None:
-    print(f"rewind: {message}", file=sys.stderr)
-
-
 def _print_help() -> None:
     text = f"""\
 rewind {__version__} — transactional recovery proxy for MCP (stdio proxy, durable journal, reconciliation)
@@ -482,7 +464,15 @@ usage:
   rewind journal in-doubt --db PATH [--include-resolved] [--format text|json|markdown] [--allow-tmpfs]
   rewind journal resolve CALL_ID --db PATH --tx TX_ID --decision DECISION [--evidence EVIDENCE]
                          --note TEXT [--supersede] [--allow-tmpfs]
-  rewind report schema|reconciliation --db PATH [--format text|json|markdown] [--allow-tmpfs]
+  rewind compensation plan CALL_ID --db PATH --tx TX_ID --contract PATH --source FILE [--attest-output]
+                         [--format text|json] [--allow-tmpfs]
+  rewind compensation run COMPENSATION_ID --db PATH --contract PATH --source FILE [--attest-output]
+                         [--timeout-ms N] [proxy environment and limit options] --upstream COMMAND...
+  rewind compensation resolve COMPENSATION_ID --db PATH --decision DECISION [--reversed-minor N]
+                         [--evidence EVIDENCE] --note TEXT [--supersede] [--contract PATH] [--allow-tmpfs]
+  rewind compensation supplement COMPENSATION_ID --db PATH --amount-minor N --evidence EVIDENCE --note TEXT
+  rewind compensation list --db PATH [--format text|json|markdown] [--call CALL_ID --tx TX_ID] [--allow-tmpfs]
+  rewind report schema|reconciliation|compensation --db PATH [--format text|json|markdown] [--allow-tmpfs]
   rewind contract validate PATH
   rewind fs check PATH [--allow-tmpfs]
   rewind --version
@@ -497,9 +487,10 @@ Options for proxy, before --upstream:
   --max-discovery-pages N   default {DEFAULT_MAX_DISCOVERY_PAGES}
 
 Run 'rewind COMMAND --help' for details on one command.
-REWIND does not retry ambiguous calls and does not execute compensation.
-'rewind journal resolve' records an operator's evidence about an IN_DOUBT call; REWIND verifies nothing itself.
-'rewind journal migrate' upgrades a version 1 or 2 journal to version 3 (backup first, forward-only);
-'rewind proxy' refuses a version 1 or 2 journal until it is migrated.
+REWIND does not retry ambiguous calls. It runs a compensation only on an explicit 'rewind compensation run',
+sends exactly one compensating call, and never repeats it; an unobserved reply stays IN_DOUBT.
+'rewind journal resolve' and 'rewind compensation resolve' record an operator's evidence; REWIND verifies nothing.
+'rewind journal migrate' upgrades a version 1, 2 or 3 journal to version 4 (backup first, forward-only);
+'rewind proxy' and the compensation commands refuse an older journal until it is migrated.
 """
     print(text, end="")

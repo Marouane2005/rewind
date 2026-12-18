@@ -19,7 +19,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from rewind.compensation.classify import Classification
 from rewind.constants import MCP_PROTOCOL_VERSION
+from rewind.contracts.models import Contract
 from rewind.errors import (
     FencingError,
     InjectedDDLFailure,
@@ -31,6 +33,9 @@ from rewind.errors import (
     ResolutionRefusedError,
     StateTransitionError,
 )
+from rewind.journal import compensations
+from rewind.journal.comp_report import build_compensation_report
+from rewind.journal.compensations import PlannedCompensation, PreparedRun, effective_compensation
 from rewind.journal.integrity import (
     LATEST_SCHEMA_VERSION,
     build_reference_connection,
@@ -38,8 +43,7 @@ from rewind.journal.integrity import (
     schema_statements,
     verify_connection,
 )
-from rewind.journal.invariants import CHECKED as INVARIANTS_CHECKED
-from rewind.journal.invariants import data_violations
+from rewind.journal.invariants import checked_for, data_violations
 from rewind.journal.inventory import is_terminal_compensation
 from rewind.journal.migrate import MigrationResult, run_migration
 from rewind.journal.reconciliation import in_doubt_calls, reconciliation_summary
@@ -52,38 +56,6 @@ __all__ = ["Journal", "effective_compensation", "is_terminal_compensation", "utc
 
 # States a dead lease holder can leave behind (UD-5 includes CANCEL_REQUESTED).
 RESTART_PENDING_STATES = ("INTENT_RECORDED", "FORWARDED", "CANCEL_REQUESTED")
-
-
-def effective_compensation(conn: sqlite3.Connection, compensation_id: str) -> tuple[int | None, int | None]:
-    """Return ``(effective_reversed, effective_remaining)``.
-
-    The latest cumulative adjustment wins. Otherwise the original snapshot is
-    used. ``effective_remaining`` is target minus effective reversed. Both are
-    ``None`` for a non-monetary compensation row.
-    """
-
-    row = conn.execute(
-        """
-        SELECT
-            target_amount_minor,
-            COALESCE(
-                (SELECT MAX(cumulative_reversed_minor)
-                   FROM compensation_adjustments
-                  WHERE compensation_id = compensation_calls.compensation_id),
-                reversed_amount_minor
-            ) AS effective_reversed
-          FROM compensation_calls
-         WHERE compensation_id = ?
-        """,
-        (compensation_id,),
-    ).fetchone()
-    if row is None:
-        raise JournalError(f"compensation {compensation_id} does not exist")
-    target = row[0]
-    reversed_amount = row[1]
-    if target is None or reversed_amount is None:
-        return None, None
-    return int(reversed_amount), int(target) - int(reversed_amount)
 
 
 class Journal:
@@ -103,6 +75,7 @@ class Journal:
         self.after_fence: Any = None
         self.schema_version: int | None = None
         self.migration: MigrationResult | None = None
+        self.compensations_classified = 0  # set by classify_orphans on schema version 4 and later
 
     @classmethod
     def open(
@@ -381,7 +354,117 @@ class Journal:
                 if moved.rowcount != 1:
                     raise StateTransitionError("a pending row changed state during classification")
                 _append_event(conn, call_id, tx_id, "RESTART_IN_DOUBT", None, None)
+            if self.schema_version is not None and self.schema_version >= 4:
+                self.compensations_classified = compensations.classify_orphans(conn)
         return len(pending)
+
+    def compensation_report(self, *, call_id: str | None = None, tx_id: str | None = None) -> dict[str, Any]:
+        """Per-compensation data for the reports (P5-R16). Read only; derives statuses, stores none."""
+
+        return build_compensation_report(self.connection, call_id=call_id, tx_id=tx_id)
+
+    def compensation_state(self, compensation_id: str) -> str:
+        """The stored state of one compensation (read only)."""
+
+        return str(compensations.state_of(self.connection, compensation_id))
+
+    def compensation_partial_rule_declared(self, contract: Contract, compensation_id: str) -> bool:
+        """Whether the contract declares ``partial_rule`` for the tool this compensation belongs to (UD-48)."""
+
+        return compensations.partial_rule_declared(self.connection, contract, compensation_id)
+
+    def classify_compensation_orphans(self) -> int:
+        """Relabel dispatched ``PLANNED`` compensations a previous lease holder left as ``IN_DOUBT`` (P5-R12).
+
+        One fenced transaction; one ``COMPENSATION_RESTART_IN_DOUBT`` event per row. Nothing is sent, retried
+        or resolved. Returns the number of rows moved. ``classify_orphans`` does the same in its own
+        transaction, so a proxy start classifies calls and compensations together.
+        """
+
+        with self.write() as conn:
+            return compensations.classify_orphans(conn)
+
+    def plan_compensation(
+        self,
+        contract: Contract,
+        *,
+        call_id: str,
+        tx_id: str,
+        source: dict[str, Any],
+        attest_output: bool = False,
+    ) -> PlannedCompensation:
+        """Plan a compensation of an eligible call (P5-R9). One fenced transaction, no upstream contact."""
+
+        with self.write() as conn:
+            return compensations.plan(
+                conn, contract, call_id=call_id, tx_id=tx_id, source=source, attest_output=attest_output
+            )
+
+    def prepare_compensation_run(
+        self, contract: Contract, compensation_id: str, source: dict[str, Any], *, attest_output: bool = False
+    ) -> PreparedRun:
+        """Re-derive and re-check a planned compensation before ``run`` starts an upstream (P5-R10). Reads only."""
+
+        return compensations.prepare_run(
+            self.connection, contract, compensation_id, source, attest_output=attest_output
+        )
+
+    def record_compensation_intent(self, compensation_id: str, request_sha256: str) -> None:
+        """Intent before forward (P5-R10 step 4): ``dispatch_recorded`` and the intent event in one transaction."""
+
+        with self.write() as conn:
+            compensations.record_intent(conn, compensation_id, request_sha256)
+
+    def record_compensation_forwarded(self, compensation_id: str) -> None:
+        with self.write() as conn:
+            compensations.record_forwarded(conn, compensation_id)
+
+    def record_compensation_outcome(
+        self, compensation_id: str, classification: Classification, response_sha256: str
+    ) -> None:
+        """The outcome write (P5-R13): row and event together."""
+
+        with self.write() as conn:
+            compensations.record_outcome(conn, compensation_id, classification, response_sha256)
+
+    def record_compensation_transport_lost(self, compensation_id: str) -> None:
+        """No observed response means ``COMPENSATION_IN_DOUBT`` (P5-R11)."""
+
+        with self.write() as conn:
+            compensations.record_transport_lost(conn, compensation_id)
+
+    def resolve_compensation(
+        self,
+        compensation_id: str,
+        *,
+        decision: str,
+        evidence: str | None,
+        note: str,
+        reversed_minor: int | None = None,
+        partial_rule_declared: bool = False,
+        supersede: bool = False,
+    ) -> int:
+        """Record an operator's evidence for an in-doubt compensation (P5-R14). Returns the ``resolution_id``."""
+
+        with self.write() as conn:
+            return compensations.resolve(
+                conn,
+                compensation_id,
+                decision=decision,
+                evidence=evidence,
+                note=note,
+                reversed_minor=reversed_minor,
+                partial_rule_declared=partial_rule_declared,
+                supersede=supersede,
+            )
+
+    def supplement_compensation(self, compensation_id: str, *, amount_minor: int, evidence: str, note: str) -> int:
+        """Record a supplemental reversal after a partial outcome (P5-R15). Returns the ``adjustment_id``."""
+
+        with self.write() as conn:
+            return compensations.supplement(
+                conn, compensation_id, amount_minor=amount_minor, evidence=evidence, note=note
+            )
 
     def resolve_in_doubt(
         self,
@@ -416,7 +499,7 @@ class Journal:
                     f"the call is {row[0]}, not IN_DOUBT; only an IN_DOUBT call can be resolved"
                 )
             existing = conn.execute(
-                "SELECT COUNT(*) FROM operator_resolutions WHERE call_id = ? AND tx_id = ?",
+                "SELECT COUNT(*) FROM operator_resolutions WHERE call_id = ? AND tx_id = ? AND compensation_id IS NULL",
                 (call_id, tx_id),
             ).fetchone()[0]
             if existing and not supersede:
@@ -498,15 +581,16 @@ class Journal:
             "guarantees": {
                 "exactly_once": False,
                 "automatic_retry": False,
-                "compensation_execution": False,
+                "automatic_compensation": False,
+                "compensation_execution": "operator-run",
             },
         }
         if include_invariants:
             report["invariants"] = {
-                "checked": list(INVARIANTS_CHECKED),
+                "checked": list(checked_for(self.schema_version)),
                 "violations": [
-                    {"invariant": inv, "call_id": call_id, "tx_id": tx_id}
-                    for inv, call_id, tx_id in data_violations(conn)
+                    {"invariant": inv, "call_id": call_id, "tx_id": tx_id, "compensation_id": comp or None}
+                    for inv, call_id, tx_id, comp in data_violations(conn, schema_version=self.schema_version)
                 ],
             }
         return report

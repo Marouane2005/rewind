@@ -1,7 +1,7 @@
-"""Real disk-full failures during backup and migration (P2-66, P2-74, P3-12; Linux only).
+"""Real disk-full failures during backup and migration (P2-66, P2-74, P3-12, P5-15; Linux only).
 
-Every test runs once for a version 1 source and once for a version 2 source (P3-12); the version 1 source
-also crosses the combined v1 to v3 transaction.
+Every test runs once for a version 1, a version 2 and a version 3 source (P3-12, P5-15); the version 1
+source also crosses the combined v1 to v4 transaction.
 
 The journal lives on a tmpfs of a measured size inside an unprivileged user and
 mount namespace. Sizes come from a migration of an identical copy on an
@@ -61,10 +61,10 @@ facts = {
     "byte_unchanged": snapshots.file_sha256(db) == before_sha,
     "preserved_equal": snapshots.preserved_digests(db) == digests,
     "lease_equal": snapshots.lease_row(db) == lease,
-    "leftover_old_tables": [n for n in snapshots.object_names(db) if n.endswith(("_v1", "_v2"))],
+    "leftover_old_tables": [n for n in snapshots.object_names(db) if n.endswith(("_v1", "_v2", "_v3"))],
 }
 snapshots.verify_version(db, version)
-assert_valid(db, expect_epoch=epoch)
+assert_valid(db, expect_epoch=epoch, legacy_compensation_rows=True)
 backups = [mount / name for name in facts["backups"]]
 for backup in backups:
     snapshots.verify_version(backup, version)
@@ -115,7 +115,7 @@ def _inflate(db: Path) -> None:
         conn.close()
 
 
-@pytest.fixture(params=["v1", "v2"])
+@pytest.fixture(params=["v1", "v2", "v3"])
 def source(request: pytest.FixtureRequest) -> tuple[V1Fixture, int]:
     fixture: V1Fixture = request.getfixturevalue(f"{request.param}_journal")
     return fixture, int(request.param[1])
@@ -162,12 +162,18 @@ def _run_on_tmpfs(source: Path, size: int, epoch: int, version: int) -> dict[str
     return facts
 
 
-def test_p2_66_p3_12_disk_full_inside_the_migration_transaction(
+def test_p2_66_p3_12_p5_15_disk_full_inside_the_migration_transaction(
     source: tuple[V1Fixture, int], sizes: dict[str, int]
 ) -> None:
     v1_journal, version = source
-    assert sizes["W"] // 2 >= 8 * PAGE, f"the migration writes too little WAL to halve: {sizes}"
-    limit = (sizes["S"] + sizes["B"] + SHM + sizes["W"] // 2) // PAGE * PAGE
+    # The backup step briefly needs a second -shm (a smaller budget fails before the backup is published), so the
+    # transaction always has at least SHM bytes. v1 and v2 rebuild tables and write far more WAL than that; v3 to v4
+    # only adds one table, its index and two triggers (P5-15), so its WAL must merely exceed SHM to hit the limit.
+    if version == 3:
+        assert -(-sizes["W"] // PAGE) * PAGE > SHM, f"the v3 migration fits in the -shm budget: {sizes}"
+    else:
+        assert sizes["W"] // 2 >= 8 * PAGE, f"the migration writes too little WAL to halve: {sizes}"
+    limit = (sizes["S"] + sizes["B"] + SHM + max(SHM, sizes["W"] // 2)) // PAGE * PAGE
     facts = _run_on_tmpfs(v1_journal.path, limit, v1_journal.epoch, version)
     stderr = str(facts["stderr"])
     assert facts["returncode"] == 2, facts
@@ -178,7 +184,7 @@ def test_p2_66_p3_12_disk_full_inside_the_migration_transaction(
     assert facts["preserved_equal"] and facts["lease_equal"] and facts["leftover_old_tables"] == []
 
 
-def test_p2_74_p3_12_disk_full_during_the_backup(source: tuple[V1Fixture, int], sizes: dict[str, int]) -> None:
+def test_p2_74_p3_12_p5_15_disk_full_during_the_backup(source: tuple[V1Fixture, int], sizes: dict[str, int]) -> None:
     v1_journal, version = source
     limit = (sizes["S"] + SHM + sizes["B"] // 2) // PAGE * PAGE
     facts = _run_on_tmpfs(v1_journal.path, limit, v1_journal.epoch, version)

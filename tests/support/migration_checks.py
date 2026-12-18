@@ -25,7 +25,7 @@ class Snapshot:
         assert snapshots.lease_row(db) == self.lease  # the whole row, epoch still E
         assert snapshots.meta_row(db) == self.meta
         assert not any(name.endswith(("_v1", "_v2")) for name in snapshots.object_names(db))
-        assert_valid(db, expect_epoch=self.fixture.epoch)
+        assert_valid(db, expect_epoch=self.fixture.epoch, legacy_compensation_rows=True)
 
     def assert_byte_unchanged(self) -> None:
         assert snapshots.file_sha256(self.fixture.path) == self.sha

@@ -1,6 +1,6 @@
 # Traceability
 
-The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2, Phase 3 and Phase 4 requirements and their tests are in the last sections of this page.
+The written design is `docs/design-baseline/`, as merged in `cb2535b`. The phase 1 hardening was merged in `8a80384`. Phase 2, Phase 3, Phase 4 and Phase 5 requirements and their tests are in the last sections of this page.
 
 Only P10, P22, and D7–D13 have acceptance bullets there. P1–P9, P11–P21, and D1–D6 are UNRESOLVED / SPECIFICATION DETAIL MISSING. This matrix does not invent definitions for them.
 
@@ -236,3 +236,95 @@ Source: `docs/PHASE_4_SPEC.md` (requirements P4-R1 to P4-R19) and `docs/PHASE_4_
 | The benchmark is not in the wheel and adds nothing under `src/` but the version string | P4-14, P4-70 |
 | A committed report came from an executed, clean run at a commit in the history | P4-45 |
 | Not run locally | macOS, Python 3.11 and 3.13, the wheel build (the `build` package is not installed here), the real disk-full scenario and power loss. See the acceptance record and the pull request's CI run |
+
+## Phase 5 requirements to tests
+
+Source: `docs/PHASE_5_SPEC.md` (requirements P5-R1 to P5-R20, decisions UD-45 to UD-54) and `docs/PHASE_5_TEST_PLAN.md` (tests P5-01 to P5-72). A test carries its id in its function name (`test_p5_33_...`, or a range such as `test_p5_50_to_57_...`). Results are in `docs/PHASE_5_ACCEPTANCE.md`.
+
+| Requirement | Subject | Tests | Files (under `tests/`) |
+| --- | --- | --- | --- |
+| P5-R1 | Nothing runs by itself | P5-30, P5-49 | `subprocess/test_compensation_crash.py`<br>`subprocess/test_compensation_report_cli.py` |
+| P5-R2 | Optional `compensation` block on a tool | P5-20, P5-21 | `unit/test_compensation_contract.py` |
+| P5-R3 | Mapping is evaluated by a pure function | P5-22, P5-23 | `unit/test_compensation_derive.py` |
+| P5-R4 | Schema v4 differs from v3 only where the spec says | P5-01 to P5-05, P5-08, P5-09, P5-72 | `integration/test_schema_v4.py`<br>`unit/test_release_phase5.py` |
+| P5-R5 | Version gate | P5-06, P5-07 | `integration/test_compensation_version_gate.py`<br>`integration/test_migration_v4.py` |
+| P5-R6 | Migration reuses the Phase 2/3 machinery | P5-10 to P5-16, P5-70, P5-72 | `integration/test_migration_disk_full.py`<br>`integration/test_migration_v4.py`<br>`unit/test_release_phase5.py` |
+| P5-R7 | Eligible calls | P5-24, P5-60 | `integration/test_compensation_store.py`<br>`subprocess/test_compensation_crash.py` |
+| P5-R8 | Source data is operator-supplied and checked against the journal | P5-25 | `integration/test_compensation_store.py` |
+| P5-R9 | `plan` is one fenced transaction | P5-26, P5-31, P5-32 | `integration/test_compensation_store.py`<br>`subprocess/test_compensation_cli.py` |
+| P5-R10 | `run` is write-ahead, once, and explicit | P5-28, P5-33, P5-37 to P5-39 | `integration/test_compensation_store.py`<br>`subprocess/test_compensation_cli.py`<br>`subprocess/test_compensation_crash.py` |
+| P5-R11 | Unobserved means in doubt | P5-36 | `subprocess/test_compensation_cli.py` |
+| P5-R12 | Restart classification of compensations | P5-29, P5-39, P5-45, P5-61 | `integration/test_compensation_store.py`<br>`subprocess/test_compensation_crash.py`<br>`subprocess/test_compensation_report_cli.py` |
+| P5-R13 | The outcome write | P5-27, P5-28, P5-34, P5-35 | `integration/test_compensation_store.py`<br>`subprocess/test_compensation_cli.py`<br>`unit/test_compensation_derive.py` |
+| P5-R14 | Operator resolution of a compensation (`rewind compensation resolve`) | P5-40, P5-41 | `subprocess/test_compensation_resolve_cli.py` |
+| P5-R15 | Supplemental compensation (`rewind compensation supplement`) | P5-42, P5-43 | `subprocess/test_compensation_resolve_cli.py` |
+| P5-R16 | Compensation list and report | P5-44, P5-45, P5-49 | `subprocess/test_compensation_report_cli.py` |
+| P5-R17 | Existing reports and the guarantees block | P5-48 | `subprocess/test_compensation_report_cli.py` |
+| P5-R18 | Commands share one preamble | P5-31, P5-47 | `subprocess/test_compensation_cli.py`<br>`subprocess/test_compensation_report_cli.py` |
+| P5-R19 | Output safety | P5-46 | `subprocess/test_compensation_report_cli.py` |
+| P5-R20 | Verify invariants | P5-16, P5-50 to P5-58 | `integration/test_invariant_checker_v4.py`<br>`integration/test_migration_v4.py`<br>`integration/test_verify_invariants_v4.py` |
+
+### Phase 5 tests to files
+
+| Test | File |
+| --- | --- |
+| P5-01 | `integration/test_schema_v4.py` |
+| P5-02 | `integration/test_schema_v4.py` |
+| P5-03 | `integration/test_schema_v4.py` |
+| P5-04 | `integration/test_schema_v4.py` |
+| P5-05 | `integration/test_schema_v4.py` |
+| P5-06 | `integration/test_compensation_version_gate.py`<br>`integration/test_migration_v4.py` |
+| P5-07 | `integration/test_migration_v4.py` |
+| P5-08 | `integration/test_schema_v4.py` |
+| P5-09 | `integration/test_schema_v4.py` |
+| P5-10 | `integration/test_migration_v4.py` |
+| P5-11 | `integration/test_migration_v4.py` |
+| P5-12 | `integration/test_migration_v4.py` |
+| P5-13 | `integration/test_migration_v4.py` |
+| P5-14 | `integration/test_migration_v4.py` |
+| P5-15 | `integration/test_migration_disk_full.py` |
+| P5-16 | `integration/test_migration_v4.py` |
+| P5-20 | `unit/test_compensation_contract.py` |
+| P5-21 | `unit/test_compensation_contract.py` |
+| P5-22 | `unit/test_compensation_derive.py` |
+| P5-23 | `unit/test_compensation_derive.py` |
+| P5-24 | `integration/test_compensation_store.py` |
+| P5-25 | `integration/test_compensation_store.py` |
+| P5-26 | `integration/test_compensation_store.py` |
+| P5-27 | `unit/test_compensation_derive.py` |
+| P5-28 | `integration/test_compensation_store.py` |
+| P5-29 | `integration/test_compensation_store.py` |
+| P5-30 | `subprocess/test_compensation_crash.py` |
+| P5-31 | `subprocess/test_compensation_cli.py` |
+| P5-32 | `subprocess/test_compensation_cli.py` |
+| P5-33 | `subprocess/test_compensation_cli.py` |
+| P5-34 | `subprocess/test_compensation_cli.py` |
+| P5-35 | `subprocess/test_compensation_cli.py` |
+| P5-36 | `subprocess/test_compensation_cli.py` |
+| P5-37 | `subprocess/test_compensation_cli.py` |
+| P5-38 | `subprocess/test_compensation_cli.py` |
+| P5-39 | `subprocess/test_compensation_crash.py` |
+| P5-40 | `subprocess/test_compensation_resolve_cli.py` |
+| P5-41 | `subprocess/test_compensation_resolve_cli.py` |
+| P5-42 | `subprocess/test_compensation_resolve_cli.py` |
+| P5-43 | `subprocess/test_compensation_resolve_cli.py` |
+| P5-44 | `subprocess/test_compensation_report_cli.py` |
+| P5-45 | `subprocess/test_compensation_report_cli.py` |
+| P5-46 | `subprocess/test_compensation_report_cli.py` |
+| P5-47 | `subprocess/test_compensation_report_cli.py` |
+| P5-48 | `subprocess/test_compensation_report_cli.py` |
+| P5-49 | `subprocess/test_compensation_report_cli.py` |
+| P5-50 | `integration/test_verify_invariants_v4.py` |
+| P5-51 | `integration/test_verify_invariants_v4.py` |
+| P5-52 | `integration/test_verify_invariants_v4.py` |
+| P5-53 | `integration/test_verify_invariants_v4.py` |
+| P5-54 | `integration/test_verify_invariants_v4.py` |
+| P5-55 | `integration/test_verify_invariants_v4.py` |
+| P5-56 | `integration/test_verify_invariants_v4.py` |
+| P5-57 | `integration/test_verify_invariants_v4.py` |
+| P5-58 | `integration/test_invariant_checker_v4.py` |
+| P5-60 | `subprocess/test_compensation_crash.py` |
+| P5-61 | `subprocess/test_compensation_crash.py` |
+| P5-70 | `unit/test_release_phase5.py` |
+| P5-71 | `unit/test_release_phase5.py` |
+| P5-72 | `unit/test_release_phase5.py` |

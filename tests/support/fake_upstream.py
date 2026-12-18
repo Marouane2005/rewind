@@ -18,6 +18,19 @@ from typing import TextIO
 
 PROTOCOL = "2025-11-25"
 
+# H14: behaviours of the compensating tool. REWIND_FAKE_COMP_MODE selects one for tools/call of
+# REWIND_FAKE_COMP_TOOL (default cancel_order); REWIND_FAKE_COMP_RESULT is the JSON result object to send.
+#   reply    send the result (default result: status "cancelled")      error    send a JSON-RPC error
+#   silent   never reply                                               exit     exit while the call is pending
+#   garbage  send a line that is not JSON, then nothing                 late     reply only after stdin closes
+#   deep     send a reply whose result nests 100000 arrays deep (valid JSON, about 200 KB, under the frame limit)
+# REWIND_FAKE_EXTRA_TOOLS lists extra tool names for tools/list; REWIND_FAKE_INIT_FAIL makes initialize fail.
+DEFAULT_COMP_RESULT = {
+    "content": [{"type": "text", "text": "ok"}],
+    "isError": False,
+    "structuredContent": {"status": "cancelled", "order_id": "o-1"},
+}
+
 
 def _canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -52,7 +65,14 @@ def _log_receipt(path: str | None, line: bytes, message: object) -> None:
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
         entry["tool"] = params.get("name")
         entry["args_sha256"] = hashlib.sha256(_canonical(params.get("arguments")).encode()).hexdigest()
+        entry["has_rewind_meta"] = "_rewind" in params or "_rewind" in (params.get("arguments") or {})
+        entry["params_keys"] = sorted(params)
     _receipt(path, entry)
+
+
+def _tool_name(message: dict[str, object]) -> object:
+    params = message.get("params")
+    return params.get("name") if isinstance(params, dict) else None
 
 
 def main() -> int:
@@ -64,6 +84,7 @@ def main() -> int:
     log_path = os.environ.get("REWIND_FAKE_LOG")
     max_frame = int(os.environ.get("REWIND_FAKE_MAX", "1024"))
     calls: list[object] = []
+    tool_names = ["echo", *filter(None, os.environ.get("REWIND_FAKE_EXTRA_TOOLS", "").split(","))]
 
     log_handle: TextIO | None = None
 
@@ -85,6 +106,10 @@ def main() -> int:
 
     release = os.environ.get("REWIND_FAKE_RELEASE")
     held: list[object] = []
+    comp_tool = os.environ.get("REWIND_FAKE_COMP_TOOL", "cancel_order")
+    comp_mode = os.environ.get("REWIND_FAKE_COMP_MODE")
+    comp_result = json.loads(os.environ.get("REWIND_FAKE_COMP_RESULT", json.dumps(DEFAULT_COMP_RESULT)))
+    late_replies: list[object] = []
 
     if scenario == "release-file":
         # tools/call replies wait for REWIND_FAKE_RELEASE to exist; stdin keeps being read meanwhile.
@@ -116,6 +141,9 @@ def main() -> int:
     while True:
         line = sys.stdin.buffer.readline()
         if line == b"":
+            for pending_id in late_replies:
+                _receipt(receipts, {"kind": "late-reply-written"})
+                write({"jsonrpc": "2.0", "id": pending_id, "result": comp_result})
             if scenario == "hold-open":
                 time.sleep(30)
             if scenario == "ignore-sigterm":
@@ -135,6 +163,9 @@ def main() -> int:
             log(f"RECV {json.dumps(request_id)} {method}")
         else:
             log(f"RESP {json.dumps(request_id)}")
+        if method == "initialize" and os.environ.get("REWIND_FAKE_INIT_FAIL"):
+            write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32603, "message": "init refused"}})
+            continue
         if method == "initialize":
             write(
                 {
@@ -163,9 +194,28 @@ def main() -> int:
                 {
                     "jsonrpc": "2.0",
                     "id": request_id,
-                    "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]},
+                    "result": {"tools": [{"name": name, "inputSchema": {"type": "object"}} for name in tool_names]},
                 }
             )
+            continue
+        if method == "tools/call" and comp_mode and _tool_name(message) == comp_tool:
+            if comp_mode == "reply":
+                write({"jsonrpc": "2.0", "id": request_id, "result": comp_result})
+            elif comp_mode == "error":
+                write({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "refused"}})
+            elif comp_mode == "exit":
+                return 0
+            elif comp_mode == "garbage":
+                with write_lock:
+                    sys.stdout.buffer.write(b"this is not json{\n")
+                    sys.stdout.buffer.flush()
+            elif comp_mode == "deep":
+                head = b'{"jsonrpc": "2.0", "id": ' + json.dumps(request_id).encode() + b', "result": '
+                with write_lock:
+                    sys.stdout.buffer.write(head + b"[" * 100000 + b"]" * 100000 + b"}\n")
+                    sys.stdout.buffer.flush()
+            elif comp_mode == "late":
+                late_replies.append(request_id)
             continue
         if method == "tools/call":
             if scenario == "exit-with-pending":

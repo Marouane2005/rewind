@@ -20,7 +20,7 @@ from tests.support.invariants import violations
 
 from rewind.journal.invariants import CHECKED
 
-FINDING = re.compile(r"^invariant_violation: (I\d+) call_id=(.+) tx_id=(.+)$", re.MULTILINE)
+FINDING = re.compile(r"^invariant_violation: (I\d+) call_id=(\S+) tx_id=(\S+)(?: compensation_id=\S+)?$", re.MULTILINE)
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +52,8 @@ def test_p3_50_healthy_journal_with_resolutions_and_supersessions(template: Path
 
 
 def test_verify_declares_the_phase_3_invariants_as_checked() -> None:
-    assert CHECKED == ("I1", "I2", "I3", "I4", "I5", "I8", "I13", "I14", "I15", "I16")
+    # Phase 5 appends I17 to I24 (test_verify_invariants_v4.py); the Phase 3 set is unchanged and first.
+    assert CHECKED[:10] == ("I1", "I2", "I3", "I4", "I5", "I8", "I13", "I14", "I15", "I16")
 
 
 @pytest.mark.parametrize("name", [n for n, (_p, expected) in CASES.items() if expected])
@@ -96,4 +97,6 @@ def test_p3_57_the_valid_cases_print_ok(template: Path, tmp_path: Path) -> None:
             raw.close()
         completed = run_cli("journal", "verify", "--db", db)
         assert completed.returncode == 0, completed.stderr
-        assert "invariants: ok" in completed.stdout, name
+        # I17 to I24 (Phase 5) judge the compensation row this case plants; the Phase 3 invariants never do.
+        phase3 = {inv for inv, _call, _tx in FINDING.findall(completed.stdout) if int(inv[1:]) <= 16}
+        assert phase3 == set(), name

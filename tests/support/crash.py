@@ -68,6 +68,8 @@ def start_faulted_proxy(
     scenario: str = "echo",
     release: Path | None = None,
     spawn_log: Path | None = None,
+    contract: Path = ECHO_CONTRACT,
+    extra_env: dict[str, str] | None = None,
 ) -> ManagedProcess:
     all_faults = list(faults)
     if spawn_log is not None:
@@ -77,8 +79,9 @@ def start_faulted_proxy(
     env["REWIND_FAKE_RECEIPTS"] = str(receipts)
     if release is not None:
         env["REWIND_FAKE_RELEASE"] = str(release)
+    env.update(extra_env or {})
     command = [
-        "proxy", "--db", db, "--contract", ECHO_CONTRACT, "--upstream", sys.executable, FAKE_UPSTREAM,
+        "proxy", "--db", db, "--contract", contract, "--upstream", sys.executable, FAKE_UPSTREAM,
     ]  # fmt: skip
     return ManagedProcess(launched_command(command), env=env)
 

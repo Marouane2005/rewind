@@ -2,7 +2,8 @@
 
 Covered: I1 (events 1..n, no gap), I2 (seq 1 is INTENT_RECORDED), I3 (state matches the last event),
 I4 (events form a path in the state machine), I5 (evidence fields), I8 (at most one RESTART_IN_DOUBT),
-and, since schema version 3, I13 to I16 (operator resolutions, Phase 3 spec section 7).
+since schema version 3, I13 to I16 (operator resolutions, Phase 3 spec section 7) and, since schema
+version 4, I17 to I24 (compensations, Phase 5 spec P5-R20, in ``comp_invariants.py``).
 Not covered here: I6 and I9 need an earlier observation, I7 holds only after a classification, and I10
 is the structural verification that already refuses the open.
 
@@ -14,6 +15,8 @@ from __future__ import annotations
 import itertools
 import sqlite3
 from typing import Any
+
+from rewind.journal.comp_invariants import compensation_violations
 
 EVENT_STATE = {
     "INTENT_RECORDED": "INTENT_RECORDED",
@@ -32,14 +35,27 @@ _EDGES = {
     ("FORWARDED", "CANCEL_REQUESTED"),
     *((state, "IN_DOUBT") for state in _PENDING),
 }
-CHECKED = ("I1", "I2", "I3", "I4", "I5", "I8", "I13", "I14", "I15", "I16")
+CHECKED = (
+    "I1", "I2", "I3", "I4", "I5", "I8", "I13", "I14", "I15", "I16",
+    "I17", "I18", "I19", "I20", "I21", "I22", "I23", "I24",
+)  # fmt: skip
+
+
+def checked_for(schema_version: int | None) -> tuple[str, ...]:
+    """The invariants ``data_violations`` actually runs for a journal of this version (I17 to I24 from v4)."""
+
+    if schema_version is not None and schema_version >= 4:
+        return CHECKED
+    return CHECKED[: CHECKED.index("I17")]
+
+
 _DECISIONS = ("CONFIRMED_APPLIED", "CONFIRMED_NOT_APPLIED", "ACCEPTED_UNKNOWN")
 _EVIDENCE = ("EXTERNALLY_RECONCILED", "RESPONSE_CONFIRMED")
 
-Violation = tuple[str, str, str]  # (invariant id, call_id, tx_id)
+Violation = tuple[str, str, str, str]  # (invariant id, call_id, tx_id, compensation_id or "")
 
 
-def data_violations(conn: sqlite3.Connection) -> list[Violation]:
+def data_violations(conn: sqlite3.Connection, *, schema_version: int | None = None) -> list[Violation]:
     found: set[Violation] = set()
     rows = conn.execute("SELECT call_id, tx_id, state FROM tool_calls ORDER BY rowid").fetchall()
     for call_id, tx_id, state in rows:
@@ -55,12 +71,14 @@ def data_violations(conn: sqlite3.Connection) -> list[Violation]:
             (call_id, tx_id),
         ).fetchall()
         _check_resolutions(found, str(call_id), str(tx_id), str(state), events, resolutions)
+    if schema_version is not None and schema_version >= 4:
+        found |= compensation_violations(conn)
     return sorted(found)
 
 
 def _check_row(found: set[Violation], call_id: str, tx_id: str, state: str, events: list[Any]) -> None:
     def add(invariant: str) -> None:
-        found.add((invariant, call_id, tx_id))
+        found.add((invariant, call_id, tx_id, ""))
 
     if not events:
         add("I1")
@@ -106,7 +124,7 @@ def _check_resolutions(
     """I13 to I16. Rows that carry a ``compensation_id`` belong to Phase 5 and are not judged."""
 
     def add(invariant: str) -> None:
-        found.add((invariant, call_id, tx_id))
+        found.add((invariant, call_id, tx_id, ""))
 
     resolved_events = [e for e in events if str(e[1]) == "OPERATOR_RESOLVED"]
     if resolutions and state != "IN_DOUBT":

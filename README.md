@@ -5,9 +5,9 @@
 
 REWIND is a transactional recovery and reconciliation proxy for MCP agents. It sits between an MCP client and one MCP server over stdio. Its long-term purpose is to preserve evidence about tool calls that may cause external side effects, so an uncertain outcome can be investigated instead of being blindly retried.
 
-This repository is the MCP proxy (phase 1) with its durable journal (phase 2) and operator reconciliation (phase 3), plus a deterministic chaos benchmark (phase 4) that runs from a source checkout and is not part of the wheel. It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1 or 2 to version 3, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, lets an operator record what they established about an `IN_DOUBT` call, and states its durability limits plainly. It does not recover, retry, re-send, or execute compensation, and it never verifies an outcome itself.
+This repository is the MCP proxy (phase 1) with its durable journal (phase 2), operator reconciliation (phase 3), a deterministic chaos benchmark (phase 4) that runs from a source checkout and is not part of the wheel, and operator-run verified compensation (phase 5). It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1, 2 or 3 to version 4, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, lets an operator record what they established about an `IN_DOUBT` call, lets an operator plan and run one compensating call for a call whose outcome is established, and states its durability limits plainly. It never recovers, retries or re-sends a call, never runs a compensation by itself, and never verifies an outcome itself.
 
-Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 2 and 3 are merged: Phase 3 (version 0.3.0) was merged as pull request #5. Phase 3 is implemented and its acceptance record is [docs/PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md). Phase 4 (version 0.4.0) adds the chaos benchmark. Its acceptance record is [docs/PHASE_4_ACCEPTANCE.md](docs/PHASE_4_ACCEPTANCE.md): it lists what ran locally on Linux, and macOS and the other Python versions are verified by CI on the Phase 4 pull request (see the PR's CI run). Phase 2's acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). CI [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs, including macOS arm64 and x86_64 (on Python 3.12). Linux-only tests are skipped on macOS and are not counted as passes.
+Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 2 and 3 are merged: Phase 3 (version 0.3.0) was merged as pull request #5. Phase 3 is implemented and its acceptance record is [docs/PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md). Phase 4 (version 0.4.0) adds the chaos benchmark and was merged as pull request #6. Its acceptance record is [docs/PHASE_4_ACCEPTANCE.md](docs/PHASE_4_ACCEPTANCE.md): it lists what ran locally on Linux, and macOS and the other Python versions are verified by CI on the Phase 4 pull request (see the PR's CI run). Phase 5 (version 0.5.0, schema version 4) adds operator-run verified compensation; its specification is [docs/PHASE_5_SPEC.md](docs/PHASE_5_SPEC.md), its test plan [docs/PHASE_5_TEST_PLAN.md](docs/PHASE_5_TEST_PLAN.md) and its acceptance record [docs/PHASE_5_ACCEPTANCE.md](docs/PHASE_5_ACCEPTANCE.md), which lists what ran locally on Linux; macOS and the other Python versions are left to CI on the Phase 5 pull request (see the PR's CI run). Phase 2's acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). CI [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs, including macOS arm64 and x86_64 (on Python 3.12). Linux-only tests are skipped on macOS and are not counted as passes.
 
 REWIND does not provide exactly-once execution. A proxy cannot do that when the upstream system has no idempotency, lookup, or reconciliation support. If the outcome is not known, the journal state is `IN_DOUBT`.
 
@@ -20,9 +20,10 @@ This is not a production deployment and passing tests are not a production-readi
 - **Write-ahead journal per tool call.** The intent is recorded before the call is forwarded, then `FORWARDED`, then `RESPONSE_OBSERVED` with a SHA-256 of the observed result. A lost upstream, failed write, or missed shutdown grace leaves the call `IN_DOUBT`, and the proxy never reports an unrecorded outcome as a success.
 - **Business keys with explicit trust levels** (`UPSTREAM_ISSUED_ID`, `CONTRACT_DERIVED_KEY`, `CLIENT_SUPPLIED_KEY`, `CALL_ID_FALLBACK`), scoped as `tenant/server/tool/key` and stored on each row.
 - **Fenced single writer.** A non-blocking `flock`, plus an epoch and token that are rechecked inside every `BEGIN IMMEDIATE` transaction. State changes are conditional and atomic with their event.
-- **Schema integrity and versions.** An existing database is compared with the packaged schema for its version: inventory, canonical DDL fingerprints, columns, foreign keys, and indexes. A damaged database is refused, never rebuilt. New journals are schema version 3. A version 1 or 2 journal is upgraded only by the explicit `rewind journal migrate` command, after a mandatory verified backup, in one transaction. There is no downgrade.
-- **Restart classification.** When `rewind proxy` starts on an existing journal, every call that an earlier process left in `INTENT_RECORDED`, `FORWARDED` or `CANCEL_REQUESTED` becomes `IN_DOUBT` with a `RESTART_IN_DOUBT` event, before the upstream starts. Nothing is re-sent, retried or resolved.
+- **Schema integrity and versions.** An existing database is compared with the packaged schema for its version: inventory, canonical DDL fingerprints, columns, foreign keys, and indexes. A damaged database is refused, never rebuilt. New journals are schema version 4. A version 1, 2 or 3 journal is upgraded only by the explicit `rewind journal migrate` command, after a mandatory verified backup, in one transaction. There is no downgrade.
+- **Restart classification.** When `rewind proxy` starts on an existing journal, every call that an earlier process left in `INTENT_RECORDED`, `FORWARDED` or `CANCEL_REQUESTED` becomes `IN_DOUBT` with a `RESTART_IN_DOUBT` event, before the upstream starts. A compensation that an earlier process left dispatched becomes `COMPENSATION_IN_DOUBT` in the same way. Nothing is re-sent, retried or resolved.
 - **Operator reconciliation.** `rewind journal in-doubt` lists `IN_DOUBT` calls, `rewind journal resolve` records the operator's decision (`CONFIRMED_APPLIED`, `CONFIRMED_NOT_APPLIED` or `ACCEPTED_UNKNOWN`, with evidence and a note) as one append-only resolution row plus one `OPERATOR_RESOLVED` event, and `rewind report reconciliation` counts and lists them. The call stays `IN_DOUBT`; nothing is sent, retried or compensated; every output says REWIND has not verified any outcome. A wrong decision is superseded with `--supersede`, never edited. `journal verify` checks the resolution invariants I13 to I16. See [operations](docs/operations.md#reconciling-an-in_doubt-call).
+- **Operator-run verified compensation.** A contract may give a mutating tool a `compensation` block naming the tool that undoes it, how to build its arguments (`path`, `const` or bounded JSON logic) and how to read its reply (`success_rule`, optional monetary amounts in integer minor units). `rewind compensation plan` checks the operator's source file against the journal's hashes and records a plan; `rewind compensation run` records the intent durably, then sends exactly one compensating `tools/call` and records the reply as `COMPLETE`, `PARTIAL` or `FAILED` as reported by the upstream, or `COMPENSATION_IN_DOUBT` when no reply was observed and recorded. It is never re-sent or retried. `rewind compensation resolve` and `rewind compensation supplement` record what an operator established, `rewind compensation list` and `rewind report compensation` show effective status and per-currency totals, and `journal verify` checks invariants I17 to I24. Nothing runs by itself: the proxy never reads the block. See [operations](docs/operations.md#running-a-compensation).
 - **Durability and corruption handling.** `synchronous=FULL` is mandatory and read back, macOS also sets `fullfsync`, `PRAGMA quick_check` runs at `verify` and `proxy`, an orphan `-wal` file is never bootstrapped over, and every SQLite error becomes one `rewind:` line with exit 2 and no traceback. See [durability](docs/durability.md).
 - **Filesystem allowlist.** Linux uses the directory descriptor's mount id from `/proc/self/fdinfo`. macOS uses `fstatfs` with an ABI-checked structure. Network and other unsupported filesystems are rejected.
 - **Deterministic chaos benchmark** (`python -m benchmarks.chaos`, source checkout only). It runs the real proxy against a local cooperative fake upstream under a seeded list of injected faults (kills at every crash point, upstream exit, malformed frames, held and cancelled calls, injected journal errors, repeated restarts, resolutions), then counts violations from evidence the proxy did not write. The same seed gives the same instances and the same outcome digest. A clean run means no violation was observed in those scenarios; it is not a proof, a score or an exactly-once claim. See [docs/benchmark.md](docs/benchmark.md).
@@ -120,6 +121,15 @@ rewind journal in-doubt --db ./rewind.sqlite [--include-resolved] [--format text
 rewind journal resolve CALL_ID --db ./rewind.sqlite --tx TX_ID --decision CONFIRMED_NOT_APPLIED \
     --evidence EXTERNALLY_RECONCILED --note "checked the upstream ledger by hand" [--supersede]
 rewind report reconciliation --db ./rewind.sqlite --format text
+rewind compensation plan CALL_ID --db ./rewind.sqlite --tx TX_ID --contract ./contract.yaml --source ./source.json
+rewind compensation run COMPENSATION_ID --db ./rewind.sqlite --contract ./contract.yaml --source ./source.json \
+    [--timeout-ms N] --upstream python3 server.py
+rewind compensation resolve COMPENSATION_ID --db ./rewind.sqlite --decision COMP_CONFIRMED_FAILED \
+    --evidence EXTERNALLY_RECONCILED --note "the provider shows no refund"
+rewind compensation supplement COMPENSATION_ID --db ./rewind.sqlite --amount-minor 600 \
+    --evidence EXTERNALLY_RECONCILED --note "remainder refunded by hand"
+rewind compensation list --db ./rewind.sqlite [--call CALL_ID --tx TX_ID] [--format text|json|markdown]
+rewind report compensation --db ./rewind.sqlite --format markdown
 rewind report schema --db ./rewind.sqlite --format text
 rewind report schema --db ./rewind.sqlite --format json
 rewind report schema --db ./rewind.sqlite --format markdown
@@ -129,9 +139,9 @@ rewind fs check ./rewind.sqlite
 
 Run `rewind COMMAND --help` for the options of one command.
 
-`journal init` creates a new database (at schema version 3) or adopts an existing one. `journal migrate` upgrades a version 1 or 2 journal, writing a backup next to it first; see [migration](docs/migration.md). `rewind proxy`, `journal init`, `journal in-doubt`, `journal resolve` and `report reconciliation` refuse a version 1 or 2 journal and name that command.
+`journal init` creates a new database (at schema version 4) or adopts an existing one. `journal migrate` upgrades a version 1, 2 or 3 journal, writing a backup next to it first; see [migration](docs/migration.md). `rewind proxy`, `journal init`, `journal in-doubt`, `journal resolve`, `report reconciliation`, `report compensation` and every `compensation` command refuse a version 1, 2 or 3 journal and name that command. `compensation run` exits 0 when the compensation is complete, 1 when it ran and is partial, failed or in doubt, and 2 when it was refused before anything was recorded or sent.
 
-Opening an existing database acquires `<db>.lock` with a nonblocking exclusive flock and increments the fencing epoch. `verify`, `report schema`, `journal in-doubt`, `journal resolve` and `report reconciliation` do that too, so none of them runs while a proxy holds the lock. They are not side-effect-free reads.
+Opening an existing database acquires `<db>.lock` with a nonblocking exclusive flock and increments the fencing epoch. `verify`, `report schema`, `journal in-doubt`, `journal resolve`, `report reconciliation` and the compensation commands do that too, so none of them runs while a proxy holds the lock. They are not side-effect-free reads.
 
 A damaged existing database raises an error and is not deleted or recreated.
 
@@ -170,12 +180,13 @@ tools:
       - {">": [{"var": "input.amount"}, 0]}
 ```
 
-Unknown tools are denied. A mutating tool whose outcome cannot be verified must set `mutating_unverifiable: true` or the contract is rejected.
+Unknown tools are denied. A mutating tool whose outcome cannot be verified must set `mutating_unverifiable: true` or the contract is rejected. An optional `compensation` block on a tool is described in [docs/contract-format.md](docs/contract-format.md#compensation).
 
 ## Limitations
 
 - No exactly-once execution. A proxy cannot provide that without upstream idempotency or reconciliation, and this build does not retry.
-- No recovery engine, retry engine, automatic reconciliation, or compensation execution. Reconciliation is an operator recording evidence; REWIND never probes an upstream, replays a call, or reclassifies a resolved one. `CONFIRMED_NOT_APPLIED` is a record, not permission to re-send.
+- No recovery engine, retry engine, automatic reconciliation, or automatic compensation. Reconciliation is an operator recording evidence; REWIND never probes an upstream, replays a call, or reclassifies a resolved one. `CONFIRMED_NOT_APPLIED` is a record, not permission to re-send. A compensation runs only on an explicit `rewind compensation run`, sends at most one request, and its `COMPLETE` means the upstream's reply matched the contract's rule, not that REWIND saw the world change. `FAILED` means the upstream reported failure. REWIND records minor-unit integers and moves no money.
+- `rewind compensation plan` and `run` need the original call's input and result from the operator (`--source`), because the journal stores only their hashes.
 - No Streamable HTTP, SSE, dashboard, or multi-tenant control plane.
 - Cancellation is forwarded. That does not prove the side effect was cancelled or rolled back.
 - `CALL_ID_FALLBACK` records the JSON-RPC id. A new id for the same business payload is a different call. Phase 1 does not suppress duplicates or replay a stored result.
@@ -185,7 +196,7 @@ Unknown tools are denied. A mutating tool whose outcome cannot be verified must 
 - UD-15 is kept: a response that arrives after `notifications/cancelled` is withheld (the client gets `-32603` / `EVIDENCE_NOT_RECORDED`) and the call becomes `IN_DOUBT`. The late response is not stored, so the operator must establish the outcome elsewhere. `journal in-doubt` shows `cancel_requested: true` for such a call.
 - The chaos benchmark is a local, cooperative, single-machine harness. A report with zero violations means none was observed in the scenarios that ran, on that OS, Python and commit. The real disk-full scenario is not run (it is listed as `not_run` in every report that selects it), no power loss is injected, and the benchmark reports no external-outcome accuracy because REWIND classifies no external outcome.
 - A resolution cannot be deleted. It can only be superseded; both rows stay. A direct SQL writer can bypass the write path, which is why `journal verify` checks I13 to I16.
-- No downgrade from schema version 3. A Phase 2 build refuses a version 3 journal and a Phase 1 build reports it as damaged. Neither modifies it.
+- No downgrade from schema version 4. A Phase 3 or Phase 4 build refuses a version 4 journal, a Phase 2 build refuses a version 3 journal and a Phase 1 build reports a version 3 journal as damaged. None of them modifies it.
 - The Phase 2 tests passed in CI on Linux (Python 3.11, 3.12, 3.13), macOS arm64 and macOS x86_64 (Python 3.12 only on macOS). 14 Linux-only tests are skipped on macOS by design. The CI evidence does not record the measured `F_FULLFSYNC` cost, and no power-loss test has been run.
 - Semantic JSON transparency is required. Byte-for-byte transparency is not, because frames are decoded and re-serialized.
 - The single-writer fence protects processes that use this library. A program that writes the SQLite file directly bypasses it. Database and lock files are created mode `0600`.
@@ -200,8 +211,10 @@ src/rewind/
   cli.py          the `rewind` command
   proxy/          stdio session, framing, tool discovery
   contracts/      YAML loader, models, JSON logic, redaction, business keys
-  journal/        schema (v3, frozen v2 and v1), bootstrap, migration and backup, integrity checks, fencing,
-                  restart classification, resolutions and read queries, SQLite error mapping, invariant report
+  journal/        schema (v4, frozen v3, v2 and v1), bootstrap, migration and backup, integrity checks, fencing,
+                  restart classification, resolutions, compensations and read queries, SQLite error mapping,
+                  invariant report
+  compensation/   request derivation, reply classification and the one-shot `compensation run` runner
   platform/       Linux mountinfo and Darwin fstatfs validation
 tests/            unit, integration (in-memory sessions), subprocess tests, and tests of the benchmark itself
 benchmarks/       the deterministic chaos benchmark (outside the wheel); committed reports go in benchmarks/reports/
@@ -212,9 +225,9 @@ docs/             architecture, operations, schema, threat model, traceability
 ## Documentation
 
 - [Architecture](docs/architecture.md): lifecycle, framing, journal flow
-- [Operations](docs/operations.md): files, exit codes, restart classification, reconciling an `IN_DOUBT` call, migration, epoch, shutdown, failure handling
+- [Operations](docs/operations.md): files, exit codes, restart classification, reconciling an `IN_DOUBT` call, running a compensation, migration, epoch, shutdown, failure handling
 - [Durability](docs/durability.md): what is and is not guaranteed, platform caveats, which files form the journal
-- [Migration](docs/migration.md): upgrading a version 1 or 2 journal to 3, the backup, no downgrade
+- [Migration](docs/migration.md): upgrading a version 1, 2 or 3 journal to 4, the backup, no downgrade
 - [Contract format](docs/contract-format.md)
 - [Journal schema](docs/schema.md)
 - [Platform support](docs/platform-support.md)
@@ -223,6 +236,7 @@ docs/             architecture, operations, schema, threat model, traceability
 - Phase 2: [specification](docs/PHASE_2_SPEC.md), [test plan](docs/PHASE_2_TEST_PLAN.md), [architecture review](docs/PHASE_2_ARCHITECTURE_REVIEW.md), [acceptance record](docs/PHASE_2_ACCEPTANCE.md)
 - Phase 3: [specification](docs/PHASE_3_SPEC.md), [test plan](docs/PHASE_3_TEST_PLAN.md), [acceptance record](docs/PHASE_3_ACCEPTANCE.md)
 - Phase 4: [specification](docs/PHASE_4_SPEC.md), [test plan](docs/PHASE_4_TEST_PLAN.md), [acceptance record](docs/PHASE_4_ACCEPTANCE.md), and [how to run and read the benchmark](docs/benchmark.md)
+- Phase 5: [specification](docs/PHASE_5_SPEC.md), [test plan](docs/PHASE_5_TEST_PLAN.md), [acceptance record](docs/PHASE_5_ACCEPTANCE.md), and the [operator compensation walkthrough](docs/operations.md#running-a-compensation)
 - [Developer guide](docs/developer.md)
 
 ## Development

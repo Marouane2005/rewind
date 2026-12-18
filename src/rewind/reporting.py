@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from collections.abc import Sequence
 from typing import Any
 
 
@@ -51,7 +52,11 @@ def _invariant_lines(report: dict[str, Any]) -> list[str]:
     if not found:
         return ["invariants: ok"]
     lines = [f"invariants: {len(found)} violation(s)"]
-    lines.extend(f"invariant_violation: {v['invariant']} call_id={v['call_id']} tx_id={v['tx_id']}" for v in found)
+    for v in found:
+        line = f"invariant_violation: {v['invariant']} call_id={v['call_id']} tx_id={v['tx_id']}"
+        if v.get("compensation_id"):
+            line += f" compensation_id={v['compensation_id']}"
+        lines.append(line)
     return lines
 
 
@@ -74,7 +79,8 @@ def _text(report: dict[str, Any]) -> str:
         f"platform: {filesystem.get('system', 'unknown')} {filesystem.get('machine', '')}".rstrip(),
         "exactly_once: false",
         "automatic_retry: false",
-        "compensation_execution: false",
+        "automatic_compensation: false",
+        "compensation_execution: operator-run",
     ]
     lines.extend(f"durability.{key}: {value}" for key, _label, value in _durability_rows(report))
     lines.extend(_invariant_lines(report))
@@ -101,7 +107,8 @@ def _markdown(report: dict[str, Any]) -> str:
         ("Platform", f"{filesystem.get('system', 'unknown')} {filesystem.get('machine', '')}".rstrip()),
         ("Exactly-once", "false"),
         ("Automatic retry", "false"),
-        ("Compensation execution", "false"),
+        ("Automatic compensation", "false"),
+        ("Compensation execution", "operator-run"),
         *((label, value) for _key, label, value in _durability_rows(report)),
     ]
     body = "\n".join(f"| {name} | {value} |" for name, value in rows)
@@ -123,7 +130,12 @@ _FALLBACK_NOTE = (
 _UNKNOWN_NOTE = (
     "ACCEPTED_UNKNOWN is counted as resolved without an established outcome; it is never counted as reconciled."
 )
-_GUARANTEES = {"exactly_once": False, "automatic_retry": False, "compensation_execution": False}
+_GUARANTEES: dict[str, bool | str] = {
+    "exactly_once": False,
+    "automatic_retry": False,
+    "automatic_compensation": False,
+    "compensation_execution": "operator-run",
+}
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
 
@@ -323,7 +335,8 @@ def _reconciliation_text(doc: dict[str, Any]) -> str:
     lines += [
         "exactly_once: false",
         "automatic_retry: false",
-        "compensation_execution: false",
+        "automatic_compensation: false",
+        "compensation_execution: operator-run",
         "verified_by_rewind: false",
         _UNKNOWN_NOTE,
         FOOTER,
@@ -342,7 +355,8 @@ def _reconciliation_markdown(doc: dict[str, Any]) -> str:
         ("Superseded resolutions", doc["superseded_resolutions"]),
         ("Exactly-once", "false"),
         ("Automatic retry", "false"),
-        ("Compensation execution", "false"),
+        ("Automatic compensation", "false"),
+        ("Compensation execution", "operator-run"),
         ("Verified by REWIND", "false"),
     ]
     lines = ["# REWIND reconciliation report", "", "| Field | Value |", "| --- | --- |"]
@@ -378,4 +392,186 @@ def _reconciliation_markdown(doc: dict[str, Any]) -> str:
     else:
         lines.append("none")
     lines += ["", _UNKNOWN_NOTE, "", FOOTER]
+    return "\n".join(lines) + "\n"
+
+
+_COMPENSATION_NOTE = (
+    "Every outcome here was reported by the upstream or recorded by an operator. REWIND has not verified that "
+    "any compensation changed anything, and a FAILED status means only that the upstream reported failure."
+)
+
+
+def _provenance(entry: dict[str, Any]) -> str:
+    evidence = entry["terminal_evidence"]
+    if evidence == "RESPONSE_CONFIRMED":
+        return "reported by the upstream"
+    if evidence == "EXTERNALLY_RECONCILED":
+        return "recorded by an operator"
+    return "no outcome established"
+
+
+def _amounts(entry: dict[str, Any]) -> str:
+    if entry["target_amount_minor"] is None:
+        return "non-monetary"
+    reversed_minor = "unknown" if entry["reversed_minor"] is None else entry["reversed_minor"]
+    remaining_minor = "unknown" if entry["remaining_minor"] is None else entry["remaining_minor"]
+    return (
+        f"target_minor={entry['target_amount_minor']} reversed_minor={reversed_minor} "
+        f"remaining_minor={remaining_minor} currency={escape_text(entry['currency_code'])} "
+        f"exponent={entry['minor_unit_exponent']}"
+    )
+
+
+def render_compensations(report: dict[str, Any], fmt: str, *, schema_version: int | None, lease_epoch: int) -> str:
+    document = {
+        "report": "compensation",
+        "schema_version": schema_version,
+        "lease_epoch": lease_epoch,
+        **report,
+        "guarantees": dict(_GUARANTEES),
+        "verified_by_rewind": False,
+        "note": _COMPENSATION_NOTE,
+    }
+    if fmt == "json":
+        return json.dumps(document, indent=2, sort_keys=True) + "\n"
+    if fmt == "markdown":
+        return _compensation_markdown(document)
+    if fmt == "text":
+        return _compensation_text(document)
+    raise ValueError(f"unsupported report format: {fmt}")
+
+
+def _guarantee_lines(doc: dict[str, Any]) -> list[str]:
+    guarantees = doc["guarantees"]
+    return [
+        f"exactly_once: {str(guarantees['exactly_once']).lower()}",
+        f"automatic_retry: {str(guarantees['automatic_retry']).lower()}",
+        f"automatic_compensation: {str(guarantees['automatic_compensation']).lower()}",
+        f"compensation_execution: {guarantees['compensation_execution']}",
+        "verified_by_rewind: false",
+    ]
+
+
+def _compensation_text(doc: dict[str, Any]) -> str:
+    lines = [
+        "REWIND compensation report",
+        f"schema_version: {doc['schema_version']}",
+        f"lease_epoch: {doc['lease_epoch']}",
+        f"compensations: {doc['total']}",
+    ]
+    lines += [f"status.{name}: {count}" for name, count in doc["by_status"].items()]
+    for currency, total in doc["monetary_totals"].items():
+        lines.append(
+            f"total.{escape_text(currency)}: target_minor={total['target_minor']} "
+            f"reversed_minor={total['reversed_minor']} remaining_minor={total['remaining_minor']} "
+            f"compensations={total['compensations']} unresolved_compensations={total['unresolved_compensations']} "
+            f"unresolved_target_minor={total['unresolved_target_minor']}"
+        )
+    lines += _guarantee_lines(doc)
+    lines.append("compensation entries:" if doc["compensations"] else "compensation entries: none")
+    for entry in doc["compensations"]:
+        lines.append(
+            f"compensation_id={entry['compensation_id']} status={entry['effective_status']} "
+            f"stored_state={entry['stored_state']} dispatch_recorded={entry['dispatch_recorded']} "
+            f"evidence={_none(entry['terminal_evidence'])} ({_provenance(entry)})"
+        )
+        lines.append(
+            f"  call_id={escape_text(entry['call_id'])} tx_id={escape_text(entry['tx_id'])} "
+            f"tool={_none(entry['tool'])} output_attested={str(entry['output_attested']).lower()}"
+        )
+        lines.append(f"  {_amounts(entry)} adjustments={entry['adjustments']}")
+        lines += [
+            f"  event {e['seq']} {e['event_type']} evidence={_none(e['evidence_kind'])} outcome={_none(e['outcome'])} "
+            f"payload_sha256={_none(e['payload_sha256'])} created_at={escape_text(e['created_at'])}"
+            for e in entry["events"]
+        ]
+        for r in entry["resolutions"]:
+            lines.append(
+                f"  resolution_id={r['resolution_id']} decision={escape_text(r['decision'])} "
+                f"evidence={_none(r['evidence'])} created_at={escape_text(r['created_at'])}"
+            )
+            lines.append(f"    note: {escape_text(r['note'] or '')}")
+    lines += [_COMPENSATION_NOTE, FOOTER]
+    return "\n".join(lines) + "\n"
+
+
+def _table(headers: tuple[str, ...], rows: Sequence[tuple[object, ...]]) -> list[str]:
+    lines = ["| " + " | ".join(headers) + " |", "| " + " | ".join("---" for _ in headers) + " |"]
+    lines += ["| " + " | ".join(_cell(cell) for cell in row) + " |" for row in rows]
+    return lines
+
+
+def _compensation_markdown(doc: dict[str, Any]) -> str:
+    guarantees = doc["guarantees"]
+    fields: list[tuple[object, ...]] = [
+        ("Schema version", doc["schema_version"]),
+        ("Lease epoch", doc["lease_epoch"]),
+        ("Compensations", doc["total"]),
+        *((f"Status: {name}", count) for name, count in doc["by_status"].items()),
+        ("Exactly-once", str(guarantees["exactly_once"]).lower()),
+        ("Automatic retry", str(guarantees["automatic_retry"]).lower()),
+        ("Automatic compensation", str(guarantees["automatic_compensation"]).lower()),
+        ("Compensation execution", guarantees["compensation_execution"]),
+        ("Verified by REWIND", "false"),
+    ]
+    entries: list[dict[str, Any]] = doc["compensations"]
+    lines = ["# REWIND compensation report", "", *_table(("Field", "Value"), fields)]
+    lines += ["", "## Monetary totals (minor units, per currency)", ""]
+    totals = [
+        (
+            c,
+            t["target_minor"],
+            t["reversed_minor"],
+            t["remaining_minor"],
+            t["compensations"],
+            t["unresolved_compensations"],
+            t["unresolved_target_minor"],
+        )
+        for c, t in doc["monetary_totals"].items()
+    ]
+    header = ("Currency", "Target", "Reversed", "Remaining", "Compensations", "Unresolved", "Unresolved target")
+    lines += _table(header, totals) if totals else ["none"]
+    lines += ["", "## Compensations", ""]
+    if not entries:
+        lines.append("none")
+    else:
+        lines += _table(
+            ("Compensation", "Status", "Stored state", "Dispatched", "Evidence", "Provenance", "Call", "Tx", "Tool",
+             "Amounts", "Adjustments"),
+            [
+                (e["compensation_id"], e["effective_status"], e["stored_state"], e["dispatch_recorded"],
+                 _none(e["terminal_evidence"]), _provenance(e), e["call_id"], e["tx_id"], _none(e["tool"]),
+                 _amounts(e), e["adjustments"])
+                for e in entries
+            ],
+        )  # fmt: skip
+        lines += ["", "## Event history", ""]
+        lines += _table(
+            ("Compensation", "Seq", "Event", "Evidence", "Outcome", "Payload hash", "Created"),
+            [
+                (e["compensation_id"], ev["seq"], ev["event_type"], _none(ev["evidence_kind"]), _none(ev["outcome"]),
+                 _none(ev["payload_sha256"]), ev["created_at"])
+                for e in entries
+                for ev in e["events"]
+            ],
+        )  # fmt: skip
+        lines += ["", "## Operator resolutions", ""]
+        resolutions = [
+            (
+                e["compensation_id"],
+                r["resolution_id"],
+                r["decision"],
+                _none(r["evidence"]),
+                r["note"] or "",
+                r["created_at"],
+            )
+            for e in entries
+            for r in e["resolutions"]
+        ]
+        lines += (
+            _table(("Compensation", "Resolution", "Decision", "Evidence", "Note", "Created"), resolutions)
+            if resolutions
+            else ["none"]
+        )
+    lines += ["", _COMPENSATION_NOTE, "", FOOTER]
     return "\n".join(lines) + "\n"

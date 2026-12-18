@@ -24,6 +24,7 @@ from tests.support.migration_checks import Snapshot
 from tests.support.v1_fixture import V1Fixture
 
 from rewind.journal.canonical import fingerprint_sql
+from rewind.journal.integrity import LATEST_SCHEMA_VERSION as LATEST
 from rewind.journal.integrity import verify_connection
 from rewind.journal.migrate import migration_steps
 from rewind.journal.store import Journal
@@ -58,9 +59,9 @@ def test_p3_07_migrate_from_v2_backs_up_as_v2_and_ends_at_v3(v2_journal: V1Fixtu
 
     migrated = run_launched(["journal", "migrate", "--db", db])
     assert migrated.returncode == 0, migrated.stderr
-    assert "schema_version: 3" in migrated.stdout
+    assert f"schema_version: {LATEST}" in migrated.stdout
     assert f"lease_epoch: {epoch + 1}" in migrated.stdout
-    assert "migrated journal schema version 2 -> 3" in migrated.stderr
+    assert f"migrated journal schema version 2 -> {LATEST}" in migrated.stderr
     backup = Path(re.search(r"^backup: (.+)$", migrated.stdout, re.MULTILINE).group(1))  # type: ignore[union-attr]
     assert re.fullmatch(rf"journal\.sqlite\.v2-backup-\d{{8}}T\d{{6}}Z-e{epoch}", backup.name)
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
@@ -69,13 +70,13 @@ def test_p3_07_migrate_from_v2_backs_up_as_v2_and_ends_at_v3(v2_journal: V1Fixtu
     assert snapshots.lease_row(backup) == lease_before
     assert snapshots.meta_row(backup) == meta_before
 
-    snapshots.verify_version(db, 3)
+    snapshots.verify_version(db, LATEST)
     assert snapshots.preserved_digests(db) == digests
     meta = snapshots.meta_row(db)
-    assert meta["schema_version"] == 3 and meta["applied_at"] >= started  # overwritten with the migration time
+    assert meta["schema_version"] == LATEST and meta["applied_at"] >= started  # overwritten with the migration time
     lease = snapshots.lease_row(db)
     assert lease["epoch"] == epoch + 1 and lease["fence_token"] != lease_before["fence_token"]
-    assert_valid(db, previous_epoch=epoch, expect_epoch=epoch + 1)
+    assert_valid(db, previous_epoch=epoch, expect_epoch=epoch + 1, legacy_compensation_rows=True)
     assert _backups(db.parent) == [backup]
     assert not list(db.parent.glob("*.tmp"))
 
@@ -85,20 +86,20 @@ def test_p3_08_one_command_takes_v1_to_v3_with_one_v1_backup(v1_journal: V1Fixtu
     digests = snapshots.preserved_digests(db)
     migrated = run_launched(["journal", "migrate", "--db", db])
     assert migrated.returncode == 0, migrated.stderr
-    assert "schema_version: 3" in migrated.stdout
-    assert "migrated journal schema version 1 -> 3" in migrated.stderr
+    assert f"schema_version: {LATEST}" in migrated.stdout
+    assert f"migrated journal schema version 1 -> {LATEST}" in migrated.stderr
     backups = _backups(db.parent)
     assert len(backups) == 1 and re.fullmatch(rf"journal\.sqlite\.v1-backup-\d{{8}}T\d{{6}}Z-e{epoch}", backups[0].name)
     snapshots.verify_version(backups[0], 1)
-    snapshots.verify_version(db, 3)
+    snapshots.verify_version(db, LATEST)
     assert snapshots.preserved_digests(db) == digests
     assert snapshots.lease_row(db)["epoch"] == epoch + 1
     assert not any(name.endswith(("_v1", "_v2")) for name in snapshots.object_names(db))
-    assert_valid(db, previous_epoch=epoch, expect_epoch=epoch + 1)
+    assert_valid(db, previous_epoch=epoch, expect_epoch=epoch + 1, legacy_compensation_rows=True)
 
 
 def test_p3_08_no_intermediate_v2_state_is_visible_to_a_second_connection(v1_journal: V1Fixture) -> None:
-    """A reader that polls while the migration runs sees version 1 and then version 3, never version 2."""
+    """A reader that polls while the migration runs sees version 1 and then the latest version, never version 2."""
 
     db = v1_journal.path
     reached, release = db.parent / "reached", db.parent / "release"
@@ -121,7 +122,7 @@ def test_p3_08_no_intermediate_v2_state_is_visible_to_a_second_connection(v1_jou
         release.write_text("go")
     result = process.communicate_result()
     assert result.returncode == 0, result.stderr
-    assert snapshots.declared_version(db) == 3
+    assert snapshots.declared_version(db) == LATEST
 
 
 @pytest.fixture(params=["v1", "v2"])
@@ -130,7 +131,7 @@ def source(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[V1Fixture, i
     return fixture, int(request.param[1])
 
 
-def test_p3_09_migrated_journal_is_identical_to_a_fresh_v3_journal(
+def test_p3_09_migrated_journal_is_identical_to_a_fresh_latest_journal(
     source: tuple[V1Fixture, int], tmp_path: Path
 ) -> None:
     fixture, _version = source
@@ -140,13 +141,13 @@ def test_p3_09_migrated_journal_is_identical_to_a_fresh_v3_journal(
     with Journal.open(fresh):
         pass
     migrated, reference = _objects(fixture.path), _objects(fresh)
-    assert set(migrated) == set(reference) and len(migrated) == 21
+    assert set(migrated) == set(reference) and len(migrated) == 25
     assert {k: fingerprint_sql(v) for k, v in migrated.items()} == {k: fingerprint_sql(v) for k, v in reference.items()}
     for sql in migrated.values():
-        assert not re.search(r'"(journal_events|schema_meta)(_v[12])?"', sql), sql
+        assert not re.search(r'"(journal_events|schema_meta)(_v[123])?"', sql), sql
     migrated_conn, fresh_conn = snapshots.ro_connect(fixture.path), snapshots.ro_connect(fresh)
     try:
-        verify_connection(migrated_conn, fresh_conn, 3)  # table_info, foreign_key_list, index_list/info as well
+        verify_connection(migrated_conn, fresh_conn, LATEST)  # table_info, foreign_key_list, index_list/info as well
     finally:
         migrated_conn.close()
         fresh_conn.close()
@@ -217,10 +218,16 @@ V2_POINTS: list[tuple[str, int | None]] = [
 ]
 
 
-def test_p3_11_a_v2_source_runs_only_the_v2_to_v3_statements() -> None:
-    assert len(migration_steps(2, "x")) == 14
-    assert len(migration_steps(1, "x")) == 28
-    assert [s.sql for s in migration_steps(1, "x")[14:]] == [s.sql for s in migration_steps(2, "x")][:14]
+def test_p3_11_a_v2_source_runs_only_the_v2_to_v3_statements_and_those_after() -> None:
+    from rewind.journal.migrate import version_1_to_2_steps, version_2_to_3_steps, version_3_to_4_steps
+
+    assert len(version_1_to_2_steps("x")) == len(version_2_to_3_steps("x")) == 14
+    assert len(version_3_to_4_steps("x")) == 10
+    assert len(migration_steps(3, "x")) == 10
+    assert len(migration_steps(2, "x")) == 24
+    assert len(migration_steps(1, "x")) == 38
+    assert [s.sql for s in migration_steps(1, "x")[14:]] == [s.sql for s in migration_steps(2, "x")]
+    assert [s.sql for s in migration_steps(2, "x")[14:]] == [s.sql for s in migration_steps(3, "x")]
 
 
 @pytest.mark.parametrize(("label", "index"), V2_POINTS)
@@ -248,11 +255,11 @@ def test_p3_11_failure_at_every_statement_of_the_v2_transaction_leaves_a_verifie
     # A rerun at the same epoch and second would name the same backup; a name is never reused (P3-10).
     again = run_launched(["journal", "migrate", "--db", db], [LATER])
     assert again.returncode == 0, again.stderr
-    assert "schema_version: 3" in again.stdout
+    assert f"schema_version: {LATEST}" in again.stdout
     assert len(_backups(db.parent)) == 2
-    snapshots.verify_version(db, 3)
+    snapshots.verify_version(db, LATEST)
     assert snapshots.preserved_digests(db) == before.digests
-    assert_valid(db, expect_epoch=epoch + 1)
+    assert_valid(db, expect_epoch=epoch + 1, legacy_compensation_rows=True)
 
 
 def test_p3_13_two_concurrent_v2_migrations_one_wins_and_one_backup_exists(v2_journal: V1Fixture) -> None:
@@ -275,13 +282,13 @@ def test_p3_13_two_concurrent_v2_migrations_one_wins_and_one_backup_exists(v2_jo
     release.write_text("go")
     result = winner.communicate_result()
     assert result.returncode == 0, result.stderr
-    snapshots.verify_version(db, 3)
+    snapshots.verify_version(db, LATEST)
     assert snapshots.preserved_digests(db) == digests
     assert snapshots.lease_row(db)["epoch"] == v2_journal.epoch + 1
     assert len(_backups(db.parent)) == 1
 
 
-def test_p3_14_migrate_on_a_v3_journal_changes_nothing_but_the_epoch(tmp_path: Path) -> None:
+def test_p3_14_migrate_on_a_current_journal_changes_nothing_but_the_epoch(tmp_path: Path) -> None:
     db = tmp_path / "journal.sqlite"
     with Journal.open(db):
         pass
@@ -290,14 +297,14 @@ def test_p3_14_migrate_on_a_v3_journal_changes_nothing_but_the_epoch(tmp_path: P
     names = snapshots.object_names(db)
     completed = run_cli("journal", "migrate", "--db", db)
     assert completed.returncode == 0, completed.stderr
-    assert "already at schema version 3" in completed.stdout
+    assert f"already at schema version {LATEST}" in completed.stdout
     assert "backup:" not in completed.stdout
     assert snapshots.preserved_digests(db) == digests
     assert snapshots.meta_row(db) == meta
     assert snapshots.object_names(db) == names
     assert not _backups(tmp_path)
     assert snapshots.lease_row(db)["epoch"] == 2
-    assert_valid(db, expect_epoch=2)
+    assert_valid(db, expect_epoch=2, legacy_compensation_rows=True)
 
 
 _BAD_RESOLUTIONS = [
@@ -329,15 +336,18 @@ def test_p3_15_resolution_rows_in_a_v2_journal_survive_migration_byte_for_byte(v
     assert snapshots.preserved_digests(db) == before
     assert _rows(db) == rows_before
     # The checker reports exactly what those rows break, and `rewind journal verify` prints the same findings.
-    found = {inv for inv, _key in violations(db)}
+    found = {inv for inv, _key in violations(db, legacy_compensation_rows=True)}
     assert found == {"I13", "I14", "I15", "I16"}
-    per_call = {key[0]: {inv for inv, k in violations(db) if k == key} for key in {k for _i, k in violations(db)}}
+    per_call = {
+        key[0]: {inv for inv, k in violations(db, legacy_compensation_rows=True) if k == key}
+        for key in {k for _i, k in violations(db, legacy_compensation_rows=True)}
+    }
     for call_id, _decision, _evidence, expected in _BAD_RESOLUTIONS:
         assert expected <= per_call[call_id]
     verified = run_cli("journal", "verify", "--db", db)
     assert verified.returncode == 0, verified.stderr  # findings never change the exit code (UD-12)
     printed = set(re.findall(r"^invariant_violation: (I\d+) call_id=(\S+) tx_id=(\S+)$", verified.stdout, re.MULTILINE))
-    assert printed == {(inv, key[0], key[1]) for inv, key in violations(db)}
+    assert printed == {(inv, key[0], key[1]) for inv, key in violations(db, legacy_compensation_rows=True)}
 
 
 def _rows(db: Path) -> list[dict[str, Any]]:

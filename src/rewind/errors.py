@@ -109,5 +109,21 @@ class JsonLogicError(ContractError):
     """A JSON logic expression is invalid or cannot be evaluated safely."""
 
 
+class CompensationContractError(ContractError):
+    """A ``compensation`` block in a contract is invalid (Phase 5 spec P5-R2)."""
+
+
+class CompensationDerivationError(ContractError):
+    """A compensating request could not be derived from the supplied source (Phase 5 spec P5-R3, P5-R8)."""
+
+
+class CompensationRefusedError(JournalError):
+    """A compensation write was refused before anything was written (Phase 5 spec P5-R7 to P5-R15).
+
+    The call is not eligible, another compensation of the call is live, the row is not in the required
+    state, or an argument is invalid. Nothing here contacts or re-sends to an upstream.
+    """
+
+
 class JsonPathError(ContractError):
     """A redaction path is outside the approved grammar."""

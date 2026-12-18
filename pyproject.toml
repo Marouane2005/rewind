@@ -13,13 +13,20 @@ license-files = ["LICENSE"]
 authors = [{ name = "Marouane El Aasri", email = "maroozi2018@gmail.com" }]
 keywords = ["mcp", "model-context-protocol", "json-rpc", "stdio", "sqlite", "journal", "proxy"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
     "Topic :: Software Development",
+    "Topic :: System :: Recovery Tools",
     "Typing :: Typed",
 ]
 dependencies = [
@@ -30,9 +37,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "build>=1.2",
     "mypy>=1.10",
     "pytest>=8.0,<9",
     "ruff>=0.6,<1",
+    "setuptools>=77",
+    "twine>=6.1",
     "types-jsonschema",
     "types-PyYAML",
 ]
@@ -42,6 +52,8 @@ rewind = "rewind.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Marouane2005/rewind"
+Documentation = "https://github.com/Marouane2005/rewind/tree/main/docs"
+Source = "https://github.com/Marouane2005/rewind"
 Issues = "https://github.com/Marouane2005/rewind/issues"
 Changelog = "https://github.com/Marouane2005/rewind/blob/main/CHANGELOG.md"
 
@@ -49,7 +61,7 @@ Changelog = "https://github.com/Marouane2005/rewind/blob/main/CHANGELOG.md"
 where = ["src"]
 
 [tool.setuptools.package-data]
-rewind = ["py.typed", "journal/schema.sql", "journal/schema_v1.sql", "journal/schema_v2.sql"]
+rewind = ["py.typed", "journal/schema.sql", "journal/schema_v1.sql", "journal/schema_v2.sql", "journal/schema_v3.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

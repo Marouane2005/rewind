@@ -477,8 +477,13 @@ class ProxySession:
         if params["name"] not in discovered:
             await self._reject(request_id, UNDECLARED_TOOL, "Undeclared tool", "UNDECLARED_TOOL")
             return
+        try:
+            digest = _sha256(arguments)
+        except RecursionError:
+            # Too deep to hash, so no intent can be recorded: refused before the journal, nothing forwarded.
+            await self._reject(request_id, INVALID_PARAMS, "Invalid params", "INVALID_PARAMS")
+            return
         call_id = str(uuid.uuid4())
-        digest = _sha256(arguments)
         forwarded = dict(message)
         forwarded_params = dict(params)
         forwarded_params.pop("_rewind", None)
@@ -610,7 +615,8 @@ class ProxySession:
                     payload_sha256=_sha256(observed),
                     only_from="FORWARDED",
                 )
-            except (sqlite3.Error, JournalError):
+            except (sqlite3.Error, JournalError, RecursionError):
+                # RecursionError: a reply too deep to hash cannot be recorded as evidence, so it is not observed.
                 await self._evidence_not_recorded(pending.call_id, pending.request_id)
                 return
         await self._send_down(message)

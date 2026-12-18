@@ -86,7 +86,9 @@ class FrameDecoder:
 def encode_frame(message: object, max_frame_bytes: int) -> bytes | None:
     try:
         payload = json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
+        # RecursionError: nested deeper than the encoder can recurse (on Python 3.11 a frame can decode and then
+        # fail to re-encode a few stack frames deeper). Unencodable, so never written.
         return None
     if len(payload) > max_frame_bytes:
         return None

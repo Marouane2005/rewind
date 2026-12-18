@@ -17,6 +17,7 @@ SPEC = DOCS / "PHASE_5_SPEC.md"
 PLAN = DOCS / "PHASE_5_TEST_PLAN.md"
 ACCEPTANCE = DOCS / "PHASE_5_ACCEPTANCE.md"
 PHASE_4_MERGE = "6395c2c"
+PHASE_5_MERGE = "236f9f1"  # Phase 5 ends here; later phases list their own test changes (P6-11)
 ADOPTED = (
     "Adopted (recommended option), owner instruction 2026-12-06 to complete the remaining phases; open to owner review"
 )
@@ -44,10 +45,12 @@ def _cells(line: str) -> list[str]:
 # --- P5-70 -----------------------------------------------------------------------------------------------
 
 
-def test_p5_70_version_is_0_5_0_in_both_places_and_the_description() -> None:
+def test_p5_70_version_is_the_current_release_in_both_places_and_the_description() -> None:
+    """Was 0.5.0 at the Phase 5 release; the Phase 6 release (0.6.0) updates the expected string (P6-12)."""
+
     meta = tomllib.loads(_text(ROOT / "pyproject.toml"))["project"]
-    assert meta["version"] == "0.5.0"
-    assert rewind.__version__ == "0.5.0"
+    assert meta["version"] == "0.6.0"
+    assert rewind.__version__ == "0.6.0"
     assert "compensation" in meta["description"].lower()
 
 
@@ -201,9 +204,10 @@ def _git(*args: str) -> str | None:
 
 
 def test_p5_72_every_earlier_test_file_changed_by_phase_5_is_named_in_the_acceptance_record() -> None:
-    if _git("rev-parse", "--verify", f"{PHASE_4_MERGE}^{{commit}}") is None:
-        pytest.skip("not a git checkout that contains the Phase 4 merge commit")
-    status = _git("diff", "--name-status", PHASE_4_MERGE, "--", "tests") or ""
+    for commit in (PHASE_4_MERGE, PHASE_5_MERGE):
+        if _git("rev-parse", "--verify", f"{commit}^{{commit}}") is None:
+            pytest.skip("not a git checkout that contains the Phase 4 and Phase 5 merge commits")
+    status = _git("diff", "--name-status", PHASE_4_MERGE, PHASE_5_MERGE, "--", "tests") or ""
     changed = [line.split("\t")[-1] for line in status.splitlines() if line.startswith("M\t")]
     changed = [path for path in changed if Path(path).name.startswith("test_")]
     assert changed, "Phase 5 updated earlier test files (spec section 10); the diff should show them"

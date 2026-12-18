@@ -7,11 +7,30 @@ REWIND is a transactional recovery and reconciliation proxy for MCP agents. It s
 
 This repository is the MCP proxy (phase 1) with its durable journal (phase 2), operator reconciliation (phase 3), a deterministic chaos benchmark (phase 4) that runs from a source checkout and is not part of the wheel, and operator-run verified compensation (phase 5). It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1, 2 or 3 to version 4, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, lets an operator record what they established about an `IN_DOUBT` call, lets an operator plan and run one compensating call for a call whose outcome is established, and states its durability limits plainly. It never recovers, retries or re-sends a call, never runs a compensation by itself, and never verifies an outcome itself.
 
-Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 2 and 3 are merged: Phase 3 (version 0.3.0) was merged as pull request #5. Phase 3 is implemented and its acceptance record is [docs/PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md). Phase 4 (version 0.4.0) adds the chaos benchmark and was merged as pull request #6. Its acceptance record is [docs/PHASE_4_ACCEPTANCE.md](docs/PHASE_4_ACCEPTANCE.md): it lists what ran locally on Linux, and macOS and the other Python versions are verified by CI on the Phase 4 pull request (see the PR's CI run). Phase 5 (version 0.5.0, schema version 4) adds operator-run verified compensation; its specification is [docs/PHASE_5_SPEC.md](docs/PHASE_5_SPEC.md), its test plan [docs/PHASE_5_TEST_PLAN.md](docs/PHASE_5_TEST_PLAN.md) and its acceptance record [docs/PHASE_5_ACCEPTANCE.md](docs/PHASE_5_ACCEPTANCE.md), which lists what ran locally on Linux; macOS and the other Python versions are left to CI on the Phase 5 pull request (see the PR's CI run). Phase 2's acceptance record is [docs/PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md). CI [run 47568194616](https://github.com/Marouane2005/rewind/actions/runs/47568194616) on `main` at 540d05b passed on all 7 jobs, including macOS arm64 and x86_64 (on Python 3.12). Linux-only tests are skipped on macOS and are not counted as passes.
+Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 1 to 5 are merged. Phase 1 was merged as pull requests #2 and #3 and Phase 2 as #4; Phase 3 is implemented and was merged as pull request #5; Phases 4 and 5 were merged as #6 and #7. Phase 6 (version 0.6.0) prepares the first release. What each phase delivers, and what it does not, is in [Status](#status).
 
 REWIND does not provide exactly-once execution. A proxy cannot do that when the upstream system has no idempotency, lookup, or reconciliation support. If the outcome is not known, the journal state is `IN_DOUBT`.
 
 This is not a production deployment and passing tests are not a production-readiness claim.
+
+## Status
+
+Version 0.6.0 is a release candidate. It has not been tagged and is not published: there is no package on PyPI and no GitHub release yet. The release steps are an owner action, written down in [docs/release.md](docs/release.md). It is not 1.0.0, for the reasons in [docs/PHASE_6_SPEC.md](docs/PHASE_6_SPEC.md) section 6.
+
+| Phase | What it delivers | Version | Pull request | Acceptance record |
+| --- | --- | --- | --- | --- |
+| 1 | Stdio MCP proxy, YAML contract gate, write-ahead journal row per tool call, filesystem allowlist | 0.1.0 | #2, #3 (hardening) | [PHASE_1_ACCEPTANCE.md](docs/PHASE_1_ACCEPTANCE.md) |
+| 2 | Durable journal: schema versions, fencing epoch and token, verified backup and migration, restart classification to `IN_DOUBT`, integrity refusal | 0.2.0 | #4 | [PHASE_2_ACCEPTANCE.md](docs/PHASE_2_ACCEPTANCE.md) |
+| 3 | Operator reconciliation: `journal in-doubt`, `journal resolve`, `report reconciliation`; append-only resolutions | 0.3.0 | #5 | [PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md) |
+| 4 | Deterministic chaos benchmark (source checkout only, not in the wheel) | 0.4.0 | #6 | [PHASE_4_ACCEPTANCE.md](docs/PHASE_4_ACCEPTANCE.md) |
+| 5 | Operator-run verified compensation, schema version 4 | 0.5.0 | #7 | [PHASE_5_ACCEPTANCE.md](docs/PHASE_5_ACCEPTANCE.md) |
+| 6 | Release readiness: complete package metadata, a wheel that carries every schema file, a tag-triggered release workflow with PyPI trusted publishing, security and contributing guides; fixes for a missing `schema_v3.sql` in the wheel and for deeply nested messages that escaped the parser, the encoder or the hash | 0.6.0 | not merged yet | [PHASE_6_ACCEPTANCE.md](docs/PHASE_6_ACCEPTANCE.md) |
+
+What this means and what it does not:
+
+- REWIND does not provide exactly-once execution, in this or any phase. It never retries or re-sends a call and never runs a compensation by itself. An outcome that REWIND did not observe and record stays `IN_DOUBT` (or `COMPENSATION_IN_DOUBT`) until an operator records evidence, and even then REWIND says it has not verified the outcome.
+- Every upstream in the test suite is a local cooperative fake. No test shows the effect of a call or a compensation on a real system.
+- The acceptance records give the local Linux results. macOS and the other Python versions ran only in CI on each phase's pull request; the Phase 3 to 5 records cite that as "see the PR's CI run" without a run id. The power-loss harness has never run, and every open still raises the fencing epoch (UD-13). The full list is under [Limitations](#limitations).
 
 ## Features
 
@@ -39,11 +58,15 @@ Windows is rejected.
 
 ## Install
 
+REWIND is not on PyPI yet (see [Status](#status)). Install it from a clone:
+
 ```bash
 git clone https://github.com/Marouane2005/rewind.git
 cd rewind
 python -m pip install -e ".[dev]"
 ```
+
+For a plain install without the development tools, use `python -m pip install .`, or build a wheel with `python -m build` and install the file from `dist/`.
 
 The command-line program is `rewind`; `python -m rewind` is equivalent.
 
@@ -237,7 +260,9 @@ docs/             architecture, operations, schema, threat model, traceability
 - Phase 3: [specification](docs/PHASE_3_SPEC.md), [test plan](docs/PHASE_3_TEST_PLAN.md), [acceptance record](docs/PHASE_3_ACCEPTANCE.md)
 - Phase 4: [specification](docs/PHASE_4_SPEC.md), [test plan](docs/PHASE_4_TEST_PLAN.md), [acceptance record](docs/PHASE_4_ACCEPTANCE.md), and [how to run and read the benchmark](docs/benchmark.md)
 - Phase 5: [specification](docs/PHASE_5_SPEC.md), [test plan](docs/PHASE_5_TEST_PLAN.md), [acceptance record](docs/PHASE_5_ACCEPTANCE.md), and the [operator compensation walkthrough](docs/operations.md#running-a-compensation)
+- Phase 6: [specification](docs/PHASE_6_SPEC.md), [acceptance record](docs/PHASE_6_ACCEPTANCE.md), and the [release checklist](docs/release.md)
 - [Developer guide](docs/developer.md)
+- [Security policy](SECURITY.md) and [contributing guide](CONTRIBUTING.md)
 
 ## Development
 
@@ -249,16 +274,11 @@ python -m mypy
 python -m pytest
 ```
 
-The test suite is offline. It starts real subprocesses for the crash tests and takes about six minutes on the Linux development machine (5 min 50 s in the last full run), most of it real-subprocess tests of the benchmark. The P2-50 test builds a small C library and skips without a C compiler. On Linux, `test_d11_live_overmount_rejects_hidden_descendant` needs unprivileged user namespaces and skips without them. See [docs/developer.md](docs/developer.md).
+The test suite is offline. It starts real subprocesses for the crash tests and takes about ten minutes on the Linux development machine (9 min 26 s in the final Phase 6 run, Python 3.13), much of it real-subprocess tests of the benchmark and the compensation commands. The P2-50 test builds a small C library and skips without a C compiler. On Linux, `test_d11_live_overmount_rejects_hidden_descendant` needs unprivileged user namespaces and skips without them. See [docs/developer.md](docs/developer.md).
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a pull request:
-
-1. Keep the change focused and explain the behaviour it changes.
-2. Add or update tests. A change to journal states, contract semantics, or protocol handling needs a test that fails without it.
-3. Run the commands under [Development](#development); CI runs the same checks on Linux and macOS.
-4. Update the relevant page in `docs/` and the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md).
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the four checks every change must pass, and the product rules a change must keep. Report a vulnerability privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 Do not put real credentials in contracts, examples, or tests.
 

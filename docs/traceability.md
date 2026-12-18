@@ -328,3 +328,44 @@ Source: `docs/PHASE_5_SPEC.md` (requirements P5-R1 to P5-R20, decisions UD-45 to
 | P5-70 | `unit/test_release_phase5.py` |
 | P5-71 | `unit/test_release_phase5.py` |
 | P5-72 | `unit/test_release_phase5.py` |
+
+## Phase 6 requirements to tests
+
+Source: `docs/PHASE_6_SPEC.md` (requirements P6-R1 to P6-R15, decisions UD-55 to UD-61, tests P6-01 to P6-14 in section 8; P6-R15, P6-13 and P6-14 were added in step 2 after the code review). A test carries its id in its function name (`test_p6_03_...`).
+
+| Requirement | Subject | Tests | Files (under `tests/`) |
+| --- | --- | --- | --- |
+| P6-R1 | Every schema file is packaged | P6-01, P6-02 | `unit/test_release_phase6.py` |
+| P6-R2 | A frame too deep to decode is a parse error | P6-03 | `integration/test_session_lifecycle.py` |
+| P6-R3 | Package metadata is complete | P6-04 | `unit/test_release_phase6.py` |
+| P6-R4 | `build` and `twine check --strict` pass; no test file in the wheel | P6-02, P6-05 | `unit/test_release_phase6.py` |
+| P6-R5 | CI smoke test reaches every command group from the wheel | P6-06 | `unit/test_release_phase6.py` |
+| P6-R6 | Release workflow runs only on a `v*` tag | P6-07 | `unit/test_release_phase6.py` |
+| P6-R7 | Build job checks the tag against the version | P6-07 | `unit/test_release_phase6.py` |
+| P6-R8 | GitHub release job, `contents: write` only there | P6-08 | `unit/test_release_phase6.py` |
+| P6-R9 | PyPI trusted publishing behind the `pypi` environment, no secret | P6-08 | `unit/test_release_phase6.py` |
+| P6-R10 | README status section | P6-09 | `unit/test_release_phase6.py` |
+| P6-R11 | Release checklist | P6-10 | `unit/test_release_phase6.py` |
+| P6-R12 | `SECURITY.md` and `CONTRIBUTING.md` | P6-09 | `unit/test_release_phase6.py` |
+| P6-R13 | CHANGELOG, traceability and acceptance record | P6-11, P6-14 | `unit/test_release_phase6.py` |
+| P6-R14 | Version 0.6.0 and earlier pins updated | P6-12 | `unit/test_release_phase6.py`<br>`unit/test_release_docs.py`<br>`unit/test_release_phase5.py`<br>`benchmarks/test_release.py` |
+| P6-R15 | A message too deep to encode or hash never raises; refused before the intent or left `IN_DOUBT` | P6-13 | `integration/test_session_lifecycle.py` |
+
+### Phase 6 tests to files
+
+| Test | File |
+| --- | --- |
+| P6-01 | `unit/test_release_phase6.py` |
+| P6-02 | `unit/test_release_phase6.py` |
+| P6-03 | `integration/test_session_lifecycle.py` |
+| P6-04 | `unit/test_release_phase6.py` |
+| P6-05 | `unit/test_release_phase6.py` |
+| P6-06 | `unit/test_release_phase6.py` |
+| P6-07 | `unit/test_release_phase6.py` |
+| P6-08 | `unit/test_release_phase6.py` |
+| P6-09 | `unit/test_release_phase6.py` |
+| P6-10 | `unit/test_release_phase6.py` |
+| P6-11 | `unit/test_release_phase6.py` |
+| P6-12 | `unit/test_release_phase6.py` |
+| P6-13 | `integration/test_session_lifecycle.py` |
+| P6-14 | `unit/test_release_phase6.py` |

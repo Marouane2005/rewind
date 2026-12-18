@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from rewind.contracts.loader import load_contract
 from rewind.journal.store import Journal
 from rewind.proxy.session import ProxyConfig, ProxySession, SessionIO
@@ -324,5 +326,109 @@ def test_server_request_round_trip(tmp_path: Path) -> None:
         # A reply for an unknown server request is dropped, not forwarded.
         await session.handle_downstream_frame(_frame({"jsonrpc": "2.0", "id": "srv-2", "result": {}}))
         assert io.upstream[-1] == reply
+
+    _run(tmp_path, scenario)
+
+
+DEEP_FRAME = b"[" * 100_000 + b"]" * 100_000  # valid JSON, 200 KB, deeper than the decoder can recurse
+
+
+def test_p6_03_parse_frame_classifies_a_too_deep_frame_as_parse() -> None:
+    """P6-03: a frame nested deeper than the decoder can read is a parse error, never an exception."""
+
+    from rewind.proxy.jsonrpc import parse_frame
+
+    assert parse_frame(DEEP_FRAME) == ("parse", None)
+    assert parse_frame(b'{"a":' * 50_000 + b"1" + b"}" * 50_000) == ("parse", None)
+
+
+def test_p6_03_a_too_deep_downstream_frame_gets_a_parse_error_and_the_session_goes_on(tmp_path: Path) -> None:
+    async def scenario(session: ProxySession, io: MemoryIO, journal: Journal) -> None:
+        await session.handle_downstream_frame(DEEP_FRAME)
+        assert io.downstream[-1]["error"]["code"] == -32700
+        assert io.downstream[-1]["id"] is None
+        assert io.upstream == []
+        assert _rows(journal) == []
+        await session.handle_downstream_frame(_call(1))
+        assert io.upstream[-1]["id"] == 1
+        assert _rows(journal) == [("1", "FORWARDED")]
+
+    _run(tmp_path, scenario)
+
+
+def test_p6_03_a_too_deep_upstream_frame_is_malformed_and_leaves_the_call_in_doubt(tmp_path: Path) -> None:
+    async def scenario(session: ProxySession, io: MemoryIO, journal: Journal) -> None:
+        await session.handle_downstream_frame(_call(1))
+        await session.handle_upstream_frame(DEEP_FRAME)
+        assert io.downstream[-1]["error"]["code"] == -32013
+        assert io.downstream[-1]["id"] == 1
+        assert _rows(journal) == [("1", "IN_DOUBT")]
+        assert session.exit_code == 1
+        assert sum(1 for item in io.upstream if item.get("id") == 1) == 1  # never re-sent
+
+    _run(tmp_path, scenario)
+
+
+def _deep_list(depth: int) -> list[Any]:
+    value: list[Any] = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def test_p6_13_encode_frame_returns_none_for_a_message_too_deep_to_encode() -> None:
+    """P6-13: a message nested deeper than the encoder can recurse is unencodable, never an exception."""
+
+    from rewind.proxy.framing import encode_frame
+
+    assert encode_frame({"jsonrpc": "2.0", "id": 1, "result": _deep_list(200_000)}, 1 << 30) is None
+
+
+def _hash_fails_on(marker: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python 3.11 can decode a frame the encoder then cannot re-encode one stack frame deeper; simulate that."""
+
+    import rewind.proxy.session as session_module
+
+    real = session_module._sha256
+
+    def fake(value: Any) -> str:
+        if marker in json.dumps(value):
+            raise RecursionError("maximum recursion depth exceeded while encoding a JSON object")
+        return real(value)
+
+    monkeypatch.setattr(session_module, "_sha256", fake)
+
+
+def test_p6_13_arguments_too_deep_to_hash_are_rejected_before_the_intent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hash_fails_on("too-deep", monkeypatch)
+
+    async def scenario(session: ProxySession, io: MemoryIO, journal: Journal) -> None:
+        await session.handle_downstream_frame(_call(1, arguments={"text": "too-deep"}))
+        assert io.downstream[-1]["id"] == 1
+        assert io.downstream[-1]["error"]["code"] == -32602
+        assert io.upstream == []
+        assert _rows(journal) == []
+        await session.handle_downstream_frame(_call(2))
+        assert _rows(journal) == [("2", "FORWARDED")]
+
+    _run(tmp_path, scenario)
+
+
+def test_p6_13_a_reply_too_deep_to_hash_leaves_the_call_in_doubt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hash_fails_on("too-deep", monkeypatch)
+
+    async def scenario(session: ProxySession, io: MemoryIO, journal: Journal) -> None:
+        await session.handle_downstream_frame(_call(1))
+        result = {"content": [{"type": "text", "text": "too-deep"}]}
+        await session.handle_upstream_frame(_frame({"jsonrpc": "2.0", "id": 1, "result": result}))
+        assert io.downstream[-1]["id"] == 1
+        assert "result" not in io.downstream[-1]
+        assert io.downstream[-1]["error"]["data"]["rewind_code"] == "EVIDENCE_NOT_RECORDED"
+        assert _rows(journal) == [("1", "IN_DOUBT")]
+        assert sum(1 for item in io.upstream if item.get("id") == 1) == 1  # never re-sent
 
     _run(tmp_path, scenario)

@@ -101,8 +101,9 @@ jobs:
           python-version: "3.12"
       - name: Build sdist and wheel
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --upgrade pip build twine
           python -m build
+          python -m twine check --strict dist/*
       - name: Install the wheel in a clean environment
         run: |
           python -m venv /tmp/wheel-env
@@ -114,6 +115,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/journal"
           /tmp/wheel-env/bin/rewind journal init --db "$RUNNER_TEMP/journal/rewind.sqlite"
           /tmp/wheel-env/bin/rewind report schema --db "$RUNNER_TEMP/journal/rewind.sqlite" --format json
+          /tmp/wheel-env/bin/rewind journal verify --db "$RUNNER_TEMP/journal/rewind.sqlite"
+          /tmp/wheel-env/bin/rewind journal in-doubt --db "$RUNNER_TEMP/journal/rewind.sqlite"
+      - name: Every command group answers --help from the installed wheel
+        run: |
+          set -e
+          /tmp/wheel-env/bin/rewind journal in-doubt --help
+          /tmp/wheel-env/bin/rewind journal resolve --help
+          /tmp/wheel-env/bin/rewind journal migrate --help
+          /tmp/wheel-env/bin/rewind report reconciliation --help
+          /tmp/wheel-env/bin/rewind report compensation --help
+          /tmp/wheel-env/bin/rewind compensation plan --help
+          /tmp/wheel-env/bin/rewind compensation run --help
+          /tmp/wheel-env/bin/rewind compensation resolve --help
+          /tmp/wheel-env/bin/rewind compensation supplement --help
+          /tmp/wheel-env/bin/rewind compensation list --help
       - uses: actions/upload-artifact@v4
         with:
           name: dist

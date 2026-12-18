@@ -119,3 +119,87 @@ def test_p6_05_twine_check_strict_passes_on_a_fresh_build(dist: Path) -> None:
     )
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.count("PASSED") == 2, done.stdout
+
+
+# --- P6-06 to P6-08 --------------------------------------------------------------------------------------
+
+WORKFLOWS = ROOT / ".github" / "workflows"
+SMOKE_COMMANDS = (
+    "rewind --version",
+    "rewind contract validate",
+    "rewind journal init",
+    "rewind report schema",
+    "rewind journal verify",
+    "rewind journal in-doubt --db",
+    "rewind journal in-doubt --help",
+    "rewind journal resolve --help",
+    "rewind journal migrate --help",
+    "rewind report reconciliation --help",
+    "rewind report compensation --help",
+    "rewind compensation plan --help",
+    "rewind compensation run --help",
+    "rewind compensation resolve --help",
+    "rewind compensation supplement --help",
+    "rewind compensation list --help",
+)
+
+
+def _workflow(name: str) -> dict[Any, Any]:
+    import yaml
+
+    return yaml.safe_load(_text(WORKFLOWS / name))  # type: ignore[no-any-return]
+
+
+def _triggers(workflow: dict[Any, Any]) -> Any:
+    return workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` key as true
+
+
+def _script(job: dict[str, Any]) -> str:
+    return "\n".join(str(step.get("run", "")) for step in job["steps"])
+
+
+def test_p6_06_the_ci_package_job_smoke_tests_every_command_group_from_the_wheel() -> None:
+    script = _script(_workflow("ci.yml")["jobs"]["package"])
+    assert "twine check --strict dist/*" in script
+    assert "/tmp/wheel-env/bin/pip install dist/*.whl" in script
+    for command in SMOKE_COMMANDS:
+        assert f"/tmp/wheel-env/bin/{command}" in script, command
+
+
+def test_p6_07_release_runs_only_on_a_pushed_v_tag_with_read_only_defaults() -> None:
+    workflow = _workflow("release.yml")
+    assert _triggers(workflow) == {"push": {"tags": ["v*"]}}
+    assert workflow["permissions"] == {"contents": "read"}
+    build = workflow["jobs"]["build"]
+    assert "permissions" not in build
+    script = _script(build)
+    assert 'test "$GITHUB_REF_NAME" = "v$version"' in script  # UD-58: a mismatched tag is refused
+    assert "python -m build" in script
+    assert "twine check --strict dist/*" in script
+    assert "rewind --version" in script
+    assert any(str(step.get("uses", "")).startswith("actions/upload-artifact@") for step in build["steps"])
+
+
+def test_p6_08_release_and_publish_jobs_have_least_privilege_and_trusted_publishing() -> None:
+    jobs = _workflow("release.yml")["jobs"]
+    assert set(jobs) == {"build", "github-release", "pypi"}
+    release = jobs["github-release"]
+    assert release["needs"] == "build"
+    assert release["permissions"] == {"contents": "write"}
+    assert "gh release create" in _script(release)
+    pypi = jobs["pypi"]
+    assert pypi["needs"] == ["build", "github-release"]  # the irreversible step runs last
+    assert pypi["environment"]["name"] == "pypi"
+    assert pypi["permissions"] == {"id-token": "write"}
+    uses = [str(step.get("uses", "")) for step in pypi["steps"]]
+    assert "pypa/gh-action-pypi-publish@release/v1" in uses
+    assert not [step for step in pypi["steps"] if "run" in step]  # download and publish only
+    for step in pypi["steps"]:
+        assert "password" not in step.get("with", {})
+
+
+def test_p6_08_no_workflow_references_a_secret() -> None:
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = _text(path)
+        assert "secrets." not in text, path.name
+        assert "password" not in text.lower(), path.name

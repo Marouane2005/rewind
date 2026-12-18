@@ -239,6 +239,8 @@ I13 to I16 (call resolutions) stay as they are and skip rows with a `compensatio
 
 Syntax chosen during implementation (step 3), where this section left it open: `rewind compensation plan CALL_ID --db PATH --tx TX_ID --contract PATH --source FILE [--attest-output] [--format text|json]`; `rewind compensation resolve` takes an optional `--contract PATH`, read only to learn whether the block declares `partial_rule` (UD-48), so without it `COMP_CONFIRMED_PARTIAL` on a non-monetary compensation is refused. `--reversed-minor`, `--amount-minor` and `--timeout-ms` are parsed as text, so a float, a sign or a word gives one `rewind:` line and exit 2. `run` discards the upstream's stderr. An observed reply whose outcome write fails is treated as lost: one `COMPENSATION_TRANSPORT_LOST` write is attempted (the request is never sent again), and if that fails too, `run` exits 1 and the next open classifies the row.
 
+Added at the end of step 4 after review (P5-R7, P5-R8, P5-R10 and P5-R14 made precise, no new state): because the proxy hashes a result and an error object with the same encoding, `plan` refuses a source `result` shaped like a JSON-RPC error object (`code`, `message`, optional `data`) and a result with `isError: true`; `run` refuses with exit 2, before the intent, a request that does not fit in `--max-frame-bytes`; a reply nested too deeply to decode is a malformed reply (`COMPENSATION_IN_DOUBT`); `resolve --contract` refuses a block whose hash differs from the plan's.
+
 ## 7. Invariants **[PROPOSED]**
 
 I1 to I16 stay. I3 and I4 are unchanged because no compensation event is written to `journal_events` (the parent call is never touched by plan, run or resolve). I17 to I24 are in P5-R20.

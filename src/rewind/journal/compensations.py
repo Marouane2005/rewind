@@ -161,7 +161,12 @@ def partial_rule_declared(conn: sqlite3.Connection, contract: Contract, compensa
         "SELECT tool_name FROM tool_calls WHERE call_id = ? AND tx_id = ?", (row["call_id"], row["tx_id"])
     ).fetchone()
     tool = None if found is None else contract.tool(str(found[0]))
-    return tool is not None and tool.compensation is not None and tool.compensation.partial_rule is not None
+    if tool is None or tool.compensation is None:
+        return False
+    # Only the block the plan was made with may declare partial_rule (UD-48): an edited contract cannot add it.
+    if block_sha256(tool.compensation) != _plan_event(conn, compensation_id)["detail"].get("block_sha256"):
+        raise CompensationRefusedError("the contract's compensation block changed since the plan")
+    return tool.compensation.partial_rule is not None
 
 
 # --- eligibility and plan ---------------------------------------------------------------------------

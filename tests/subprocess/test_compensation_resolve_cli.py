@@ -145,6 +145,22 @@ def test_p5_41_partial_non_monetary_needs_the_contracts_partial_rule(tmp_path: P
     assert_valid(env.db)
 
 
+def test_p5_41_partial_rule_comes_only_from_the_block_recorded_at_plan_time(tmp_path: Path) -> None:
+    """Review fix: an edited contract that adds partial_rule after the plan cannot unlock a partial decision."""
+
+    env = cc.make_env(tmp_path)  # planned with the non-monetary block, which declares no partial_rule
+    comp_id = cc.make_in_doubt(env)
+    edited = tmp_path / "edited.yaml"
+    edited.write_text(h13.contract_text(h13.PARTIAL_BLOCK))
+    before, row = cc.counts(env.db), cc.comp_row(env.db, comp_id)
+    refused = _resolve(env, comp_id, "COMP_CONFIRMED_PARTIAL", "--contract", edited)
+    assert_one_line_error(refused)
+    assert "changed since the plan" in refused.stderr
+    assert cc.counts(env.db) == before and cc.comp_row(env.db, comp_id) == row
+    assert _resolve(env, comp_id, "COMP_CONFIRMED_FAILED", "--contract", env.contract).returncode == 0
+    assert_valid(env.db)
+
+
 def test_p5_42_supplement_to_a_complete_total(tmp_path: Path) -> None:
     env = cc.make_env(tmp_path, h13.MONETARY_BLOCK)
     comp_id = cc.make_outcome(env, 400, "COMPENSATION_PARTIAL")  # target 1000, reversed 400

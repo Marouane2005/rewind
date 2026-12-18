@@ -18,7 +18,7 @@ from rewind.compensation.classify import COMPLETE, FAILED, IN_DOUBT, PARTIAL, Cl
 from rewind.compensation.hashing import canonical_sha256
 from rewind.compensation.source import SOURCE_MAX_BYTES, parse_source
 from rewind.contracts.models import Contract
-from rewind.errors import CompensationDerivationError, CompensationRefusedError
+from rewind.errors import CompensationDerivationError, CompensationRefusedError, ResolutionRefusedError
 from rewind.journal.store import Journal
 
 COUNT_TABLES = ("compensation_calls", "compensation_events", "compensation_adjustments", "operator_resolutions")
@@ -212,6 +212,47 @@ def test_p5_25_parse_source_bounds() -> None:
     for match, raw in cases.items():
         with pytest.raises(CompensationRefusedError, match=match):
             parse_source(raw)
+
+
+def test_p5_25_an_error_relabelled_as_a_result_is_refused(jr: Journal, contract: Contract) -> None:
+    """The journal hashes a result and an error the same way, so the hash alone cannot tell them apart (review fix)."""
+
+    failed = h12.make_call(jr, "c-err", "observed-error")
+    relabelled = {"input": failed.source["input"], "result": h12.ERROR}
+    _refused(jr, contract, failed, relabelled, "shape of a JSON-RPC error")
+    flagged = h12.make_call(jr, "c-flag", "observed", result={"content": [], "isError": True})
+    _refused(jr, contract, flagged, flagged.source, "isError")
+    attested = h12.make_call(jr, "c-att", "applied", result={"content": [], "isError": True})
+    with pytest.raises(CompensationRefusedError, match="isError"):
+        _plan(jr, contract, attested, attest_output=True)
+
+
+def test_p5_25_a_deeply_nested_source_is_refused_not_crashed() -> None:
+    for depth in (500, 20000):
+        raw = b'{"input":' + b"[" * depth + b"]" * depth + b"}"
+        with pytest.raises(CompensationRefusedError, match=r"deeper|not valid JSON"):
+            parse_source(raw)
+
+
+def test_p5_29_compensation_resolutions_do_not_count_as_call_resolutions(jr: Journal, contract: Contract) -> None:
+    """Review fix: `journal resolve` counts only the call's own resolutions (compensation_id IS NULL)."""
+
+    fixture = h12.make_call(jr, "c-app", "applied")  # one call resolution
+    comp_id = _plan(jr, contract, fixture, attest_output=True).compensation_id
+    request = jr.connection.execute(
+        "SELECT payload_sha256 FROM compensation_events WHERE compensation_id = ? AND seq = 1", (comp_id,)
+    ).fetchone()[0]
+    jr.record_compensation_intent(comp_id, request)
+    jr.record_compensation_forwarded(comp_id)
+    jr.record_compensation_transport_lost(comp_id)
+    jr.resolve_compensation(comp_id, decision="COMP_ACCEPTED_UNKNOWN", evidence=None, note="looked, unknown")
+    jr.resolve_compensation(
+        comp_id, decision="COMP_ACCEPTED_UNKNOWN", evidence=None, note="looked again", supersede=True
+    )
+    with pytest.raises(ResolutionRefusedError, match=r"already has 1 resolution\(s\)"):
+        jr.resolve_in_doubt(
+            call_id="c-app", tx_id=fixture.tx_id, decision="CONFIRMED_APPLIED", evidence="RESPONSE_CONFIRMED", note="n"
+        )
 
 
 # --- P5-26 -------------------------------------------------------------------------------------------

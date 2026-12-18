@@ -32,12 +32,41 @@ def _no_constant(_name: str) -> Any:
     raise CompensationRefusedError("the source file contains NaN or Infinity, which is not JSON")
 
 
-def _depth(value: Any, level: int = 1) -> int:
-    if isinstance(value, dict):
-        return max([level, *(_depth(item, level + 1) for item in value.values())])
-    if isinstance(value, list):
-        return max([level, *(_depth(item, level + 1) for item in value)])
-    return level
+def _deeper_than(value: Any, limit: int) -> bool:
+    """True when ``value`` nests containers more than ``limit`` levels deep. Iterative: no recursion limit."""
+
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        if isinstance(item, dict | list):
+            if level > limit:
+                return True
+            children = item.values() if isinstance(item, dict) else item
+            stack.extend((child, level + 1) for child in children)
+    return False
+
+
+def _looks_like_an_error(result: Any) -> bool:
+    """A JSON-RPC error object: ``code`` and ``message`` and nothing but an optional ``data``."""
+
+    return (
+        isinstance(result, dict) and {"code", "message"} <= set(result) and set(result) <= {"code", "message", "data"}
+    )
+
+
+def _refuse_failed_result(result: Any) -> None:
+    # The proxy hashes a result and an error object with the same encoding, so a matching hash cannot tell
+    # an error filed under "result" from a real result. Neither an error nor a reported tool failure
+    # (isError) says that anything was applied, so neither can be compensated.
+    if _looks_like_an_error(result):
+        raise CompensationRefusedError(
+            "the source result has the shape of a JSON-RPC error object; the journal's hash cannot tell a result "
+            "from an error, so it is refused: nothing was reported applied"
+        )
+    if isinstance(result, dict) and result.get("isError") is True:
+        raise CompensationRefusedError(
+            "the source result says the tool call failed (isError: true): nothing was applied"
+        )
 
 
 def parse_source(raw: bytes) -> dict[str, Any]:
@@ -57,7 +86,7 @@ def parse_source(raw: bytes) -> dict[str, Any]:
         raise CompensationRefusedError("the source file is not valid JSON") from None
     if not isinstance(document, dict):
         raise CompensationRefusedError("the source file must be a JSON object")
-    if _depth(document) > YAML_MAX_DEPTH:
+    if _deeper_than(document, YAML_MAX_DEPTH):
         raise CompensationRefusedError(f"the source file is nested deeper than {YAML_MAX_DEPTH} levels")
     unknown = set(document) - _ALLOWED_KEYS
     if unknown:
@@ -105,9 +134,11 @@ def check_against_journal(
             raise CompensationRefusedError(
                 "the call is IN_DOUBT, so a supplied result is operator-attested: pass --attest-output"
             )
+        _refuse_failed_result(source["result"])
         return True
     if "result" not in source:
         raise CompensationRefusedError("the source needs the observed result to be checked against the journal")
     if observed_sha256 is None or canonical_sha256(source["result"]) != observed_sha256:
         raise CompensationRefusedError("the source result does not match the observed response hash")
+    _refuse_failed_result(source["result"])
     return False

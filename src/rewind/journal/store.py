@@ -43,8 +43,7 @@ from rewind.journal.integrity import (
     schema_statements,
     verify_connection,
 )
-from rewind.journal.invariants import CHECKED as INVARIANTS_CHECKED
-from rewind.journal.invariants import data_violations
+from rewind.journal.invariants import checked_for, data_violations
 from rewind.journal.inventory import is_terminal_compensation
 from rewind.journal.migrate import MigrationResult, run_migration
 from rewind.journal.reconciliation import in_doubt_calls, reconciliation_summary
@@ -500,7 +499,7 @@ class Journal:
                     f"the call is {row[0]}, not IN_DOUBT; only an IN_DOUBT call can be resolved"
                 )
             existing = conn.execute(
-                "SELECT COUNT(*) FROM operator_resolutions WHERE call_id = ? AND tx_id = ?",
+                "SELECT COUNT(*) FROM operator_resolutions WHERE call_id = ? AND tx_id = ? AND compensation_id IS NULL",
                 (call_id, tx_id),
             ).fetchone()[0]
             if existing and not supersede:
@@ -588,7 +587,7 @@ class Journal:
         }
         if include_invariants:
             report["invariants"] = {
-                "checked": list(INVARIANTS_CHECKED),
+                "checked": list(checked_for(self.schema_version)),
                 "violations": [
                     {"invariant": inv, "call_id": call_id, "tx_id": tx_id, "compensation_id": comp or None}
                     for inv, call_id, tx_id, comp in data_violations(conn, schema_version=self.schema_version)

@@ -44,10 +44,12 @@ def _cells(line: str) -> list[str]:
 # --- P5-70 -----------------------------------------------------------------------------------------------
 
 
-def test_p5_70_version_is_0_5_0_in_both_places_and_the_description() -> None:
+def test_p5_70_version_is_the_current_release_in_both_places_and_the_description() -> None:
+    """Was 0.5.0 at the Phase 5 release; the Phase 6 release (0.6.0) updates the expected string (P6-12)."""
+
     meta = tomllib.loads(_text(ROOT / "pyproject.toml"))["project"]
-    assert meta["version"] == "0.5.0"
-    assert rewind.__version__ == "0.5.0"
+    assert meta["version"] == "0.6.0"
+    assert rewind.__version__ == "0.6.0"
     assert "compensation" in meta["description"].lower()
 
 

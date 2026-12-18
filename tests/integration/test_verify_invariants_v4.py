@@ -44,6 +44,17 @@ def test_verify_declares_the_phase_5_invariants_as_checked() -> None:
     )  # fmt: skip
 
 
+def test_p5_50_to_57_an_older_journal_does_not_claim_the_compensation_invariants(v3_journal: V1Fixture) -> None:
+    """Review fix: I17 to I24 run only from version 4, so a v3 report must not list them as checked."""
+
+    from rewind.journal.store import Journal
+
+    with Journal.open(v3_journal.path, allow_older=True) as journal:
+        checked = journal.status(include_invariants=True)["invariants"]["checked"]
+    assert checked == list(CHECKED[:10])
+    assert not [i for i in checked if i in {"I17", "I18", "I19", "I20", "I21", "I22", "I23", "I24"}]
+
+
 def test_p5_50_to_57_a_valid_v4_journal_is_clean(base: tuple[Path, str], tmp_path: Path) -> None:  # noqa: F811
     db, _comp = base
     completed = run_cli("journal", "verify", "--db", db)

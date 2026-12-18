@@ -39,6 +39,16 @@ CHECKED = (
     "I1", "I2", "I3", "I4", "I5", "I8", "I13", "I14", "I15", "I16",
     "I17", "I18", "I19", "I20", "I21", "I22", "I23", "I24",
 )  # fmt: skip
+
+
+def checked_for(schema_version: int | None) -> tuple[str, ...]:
+    """The invariants ``data_violations`` actually runs for a journal of this version (I17 to I24 from v4)."""
+
+    if schema_version is not None and schema_version >= 4:
+        return CHECKED
+    return CHECKED[: CHECKED.index("I17")]
+
+
 _DECISIONS = ("CONFIRMED_APPLIED", "CONFIRMED_NOT_APPLIED", "ACCEPTED_UNKNOWN")
 _EVIDENCE = ("EXTERNALLY_RECONCILED", "RESPONSE_CONFIRMED")
 

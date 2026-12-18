@@ -45,7 +45,7 @@ Until steps 2 and 3 are done, the `pypi` job cannot publish: PyPI refuses the up
    git push origin v0.6.0
    ```
 
-6. **Watch the release workflow.** If the build job refuses the tag (version mismatch), delete the tag on GitHub, fix the version through a normal pull request, and tag again. Never move a tag that has been published to PyPI: PyPI does not accept the same version twice.
+6. **Watch the release workflow.** If the build job refuses the tag (version mismatch), delete the tag on GitHub, fix the version through a normal pull request, and tag again. Never move a tag that has been published to PyPI: PyPI does not accept the same version twice. If only the `pypi` job failed (for example because the trusted publisher was not set up yet), fix the cause and use "Re-run failed jobs", not "Re-run all jobs": the GitHub release already exists, so a full re-run fails at `gh release create` and skips `pypi`.
 7. **Check the result.** The GitHub release has the sdist and the wheel. If PyPI is set up, `pip install rewind==<version>` in a clean environment works and `rewind --version` prints the version.
 
 ## What a release does not promise

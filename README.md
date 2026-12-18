@@ -7,7 +7,7 @@ REWIND is a transactional recovery and reconciliation proxy for MCP agents. It s
 
 This repository is the MCP proxy (phase 1) with its durable journal (phase 2), operator reconciliation (phase 3), a deterministic chaos benchmark (phase 4) that runs from a source checkout and is not part of the wheel, and operator-run verified compensation (phase 5). It implements the stdio proxy, filesystem checks, strict contract loading, and a local, versioned, fenced SQLite journal. The journal can be migrated from version 1, 2 or 3 to version 4, classifies tool calls that a crash left unfinished as `IN_DOUBT` when the proxy next starts, lets an operator record what they established about an `IN_DOUBT` call, lets an operator plan and run one compensating call for a call whose outcome is established, and states its durability limits plainly. It never recovers, retries or re-sends a call, never runs a compensation by itself, and never verifies an outcome itself.
 
-Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 1 to 5 are merged; Phase 3 is implemented and was merged as pull request #5. Phase 6 (version 0.6.0) prepares the first release. What each phase delivers, and what it does not, is in [Status](#status).
+Phase names: 0 research, 1 MCP proxy, 2 durable journal, 3 reconciliation, 4 deterministic chaos benchmark, 5 verified compensation, 6 release. Phases 1 to 5 are merged. Phase 1 was merged as pull requests #2 and #3 and Phase 2 as #4; Phase 3 is implemented and was merged as pull request #5; Phases 4 and 5 were merged as #6 and #7. Phase 6 (version 0.6.0) prepares the first release. What each phase delivers, and what it does not, is in [Status](#status).
 
 REWIND does not provide exactly-once execution. A proxy cannot do that when the upstream system has no idempotency, lookup, or reconciliation support. If the outcome is not known, the journal state is `IN_DOUBT`.
 
@@ -24,7 +24,7 @@ Version 0.6.0 is a release candidate. It has not been tagged and is not publishe
 | 3 | Operator reconciliation: `journal in-doubt`, `journal resolve`, `report reconciliation`; append-only resolutions | 0.3.0 | #5 | [PHASE_3_ACCEPTANCE.md](docs/PHASE_3_ACCEPTANCE.md) |
 | 4 | Deterministic chaos benchmark (source checkout only, not in the wheel) | 0.4.0 | #6 | [PHASE_4_ACCEPTANCE.md](docs/PHASE_4_ACCEPTANCE.md) |
 | 5 | Operator-run verified compensation, schema version 4 | 0.5.0 | #7 | [PHASE_5_ACCEPTANCE.md](docs/PHASE_5_ACCEPTANCE.md) |
-| 6 | Release readiness: complete package metadata, a wheel that carries every schema file, a tag-triggered release workflow with PyPI trusted publishing, security and contributing guides; fixes for a missing `schema_v3.sql` in the wheel and a deeply nested frame that escaped the parser | 0.6.0 | not merged yet | [PHASE_6_ACCEPTANCE.md](docs/PHASE_6_ACCEPTANCE.md) |
+| 6 | Release readiness: complete package metadata, a wheel that carries every schema file, a tag-triggered release workflow with PyPI trusted publishing, security and contributing guides; fixes for a missing `schema_v3.sql` in the wheel and for deeply nested messages that escaped the parser, the encoder or the hash | 0.6.0 | not merged yet | [PHASE_6_ACCEPTANCE.md](docs/PHASE_6_ACCEPTANCE.md) |
 
 What this means and what it does not:
 

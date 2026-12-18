@@ -331,7 +331,7 @@ Source: `docs/PHASE_5_SPEC.md` (requirements P5-R1 to P5-R20, decisions UD-45 to
 
 ## Phase 6 requirements to tests
 
-Source: `docs/PHASE_6_SPEC.md` (requirements P6-R1 to P6-R14, decisions UD-55 to UD-61, tests P6-01 to P6-12 in section 8). A test carries its id in its function name (`test_p6_03_...`).
+Source: `docs/PHASE_6_SPEC.md` (requirements P6-R1 to P6-R15, decisions UD-55 to UD-61, tests P6-01 to P6-14 in section 8; P6-R15, P6-13 and P6-14 were added in step 2 after the code review). A test carries its id in its function name (`test_p6_03_...`).
 
 | Requirement | Subject | Tests | Files (under `tests/`) |
 | --- | --- | --- | --- |
@@ -347,8 +347,9 @@ Source: `docs/PHASE_6_SPEC.md` (requirements P6-R1 to P6-R14, decisions UD-55 to
 | P6-R10 | README status section | P6-09 | `unit/test_release_phase6.py` |
 | P6-R11 | Release checklist | P6-10 | `unit/test_release_phase6.py` |
 | P6-R12 | `SECURITY.md` and `CONTRIBUTING.md` | P6-09 | `unit/test_release_phase6.py` |
-| P6-R13 | CHANGELOG, traceability and acceptance record | P6-11 | `unit/test_release_phase6.py` |
+| P6-R13 | CHANGELOG, traceability and acceptance record | P6-11, P6-14 | `unit/test_release_phase6.py` |
 | P6-R14 | Version 0.6.0 and earlier pins updated | P6-12 | `unit/test_release_phase6.py`<br>`unit/test_release_docs.py`<br>`unit/test_release_phase5.py`<br>`benchmarks/test_release.py` |
+| P6-R15 | A message too deep to encode or hash never raises; refused before the intent or left `IN_DOUBT` | P6-13 | `integration/test_session_lifecycle.py` |
 
 ### Phase 6 tests to files
 
@@ -366,3 +367,5 @@ Source: `docs/PHASE_6_SPEC.md` (requirements P6-R1 to P6-R14, decisions UD-55 to
 | P6-10 | `unit/test_release_phase6.py` |
 | P6-11 | `unit/test_release_phase6.py` |
 | P6-12 | `unit/test_release_phase6.py` |
+| P6-13 | `integration/test_session_lifecycle.py` |
+| P6-14 | `unit/test_release_phase6.py` |

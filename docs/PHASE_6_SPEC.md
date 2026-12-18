@@ -24,7 +24,7 @@ Both are defects in delivered code. They are fixed here (UD-59) and are the main
 
 ## 3. Scope
 
-In scope: the two fixes in section 2; package metadata; `build` and `twine` in the dev extra; the CI wheel smoke test; `.github/workflows/release.yml`; README status section, `docs/release.md`, `SECURITY.md`, `CONTRIBUTING.md`, CHANGELOG, traceability, `docs/PHASE_6_ACCEPTANCE.md`; version 0.6.0.
+In scope: the two fixes in section 2 and the review fix P6-R15; package metadata; `build` and `twine` in the dev extra; the CI wheel smoke test; `.github/workflows/release.yml`; README status section, `docs/release.md`, `SECURITY.md`, `CONTRIBUTING.md`, CHANGELOG, traceability, `docs/PHASE_6_ACCEPTANCE.md`; version 0.6.0.
 
 Out of scope: any new journal state, schema version or command; Streamable HTTP; read-only open without an epoch bump (UD-13 stays); a power-loss harness; publishing to PyPI, creating a tag or a GitHub release (owner steps, `docs/release.md`); rewriting earlier acceptance records (they are history; section 6 says what they leave open).
 
@@ -34,6 +34,7 @@ Out of scope: any new journal state, schema version or command; Streamable HTTP;
 
 - **P6-R1** Every file named in `SCHEMA_FILES` is listed in `[tool.setuptools.package-data]` and is present in a built wheel and sdist.
 - **P6-R2** `parse_frame` returns `("parse", None)` for a frame its decoder cannot read because of nesting depth, never raises. Downstream, the client gets the usual `-32700` / `PARSE_ERROR` reply and the session goes on. Upstream, the frame is malformed, so the existing fatal-upstream path runs: pending calls become `IN_DOUBT` and nothing is re-sent. The compensation runner keeps treating it as not observed (`COMPENSATION_IN_DOUBT`).
+- **P6-R15** (added in step 2 after the code review of this phase) A message that decoded but that the encoder or the canonical hash cannot handle because of nesting depth never raises out of a frame handler. On Python 3.11 the decoder and encoder share the interpreter recursion limit, and the encoder runs a few stack frames deeper, so such a message exists there. `encode_frame` returns `None` (unencodable, never written). In the proxy, a `tools/call` whose arguments cannot be hashed is refused with `-32602` / `INVALID_PARAMS` before any intent is recorded and is not forwarded. A reply that cannot be hashed is not recorded as evidence: the call becomes `IN_DOUBT` (`EVIDENCE_NOT_RECORDED` to the client) and is not re-sent.
 
 ### 4.2 Packaging
 
@@ -46,7 +47,7 @@ Out of scope: any new journal state, schema version or command; Streamable HTTP;
 - **P6-R6** `.github/workflows/release.yml` runs only on `push` of tags matching `v*` (no branch, pull request, schedule or manual trigger). Top-level permissions are `contents: read`.
 - **P6-R7** A `build` job checks that the tag equals `v` + the `pyproject.toml` version (UD-58) and refuses otherwise, runs `python -m build` and `twine check --strict`, installs the wheel into a clean environment, runs `rewind --version`, and uploads `dist/` as an artifact.
 - **P6-R8** A `github-release` job (needs `build`, `contents: write` for that job only) creates the GitHub release for the tag with the `gh` CLI and attaches the sdist and wheel. Release notes point to the CHANGELOG; nothing claims a test result.
-- **P6-R9** A `pypi` job (needs `build`) runs in the environment named `pypi`, has `id-token: write` and only that, and publishes with `pypa/gh-action-pypi-publish` through PyPI trusted publishing. There is no token, password or secret reference anywhere in the repository. Until the owner registers the trusted publisher and creates the `pypi` environment, this job fails or waits for approval; it never publishes by itself (`docs/release.md`).
+- **P6-R9** A `pypi` job (needs `build` and `github-release`, so the irreversible upload runs last) runs in the environment named `pypi`, has `id-token: write` and only that, and publishes with `pypa/gh-action-pypi-publish` through PyPI trusted publishing. There is no token, password or secret reference anywhere in the repository. Until the owner registers the trusted publisher and creates the `pypi` environment, this job fails or waits for approval; it never publishes by itself (`docs/release.md`). After a failed `pypi` job, the owner uses "Re-run failed jobs": "Re-run all jobs" would fail at `gh release create` because the release already exists, and `pypi` would then be skipped. (Changed in step 2: the first draft of this requirement said "needs `build`"; the workflow was written with both, and the requirement now says so.)
 
 ### 4.4 Documentation and release records
 
@@ -62,7 +63,9 @@ Out of scope: any new journal state, schema version or command; Streamable HTTP;
 - The compensation runner's "nested too deeply" message for a deep upstream reply becomes the generic "malformed frame" message; the outcome (`COMPENSATION_IN_DOUBT`, exit 1) is unchanged.
 - Tests that pinned version 0.5.0 (`test_release_docs.py`, `test_release_phase5.py`, `tests/benchmarks/test_release.py`) expect 0.6.0.
 - P5-72 compared the Phase 4 merge with the working tree, so any later change to an earlier test file failed it. It now compares the Phase 4 merge (`6395c2c`) with the Phase 5 merge (`236f9f1`), the range Phase 5 is about; P6-11 checks the Phase 6 changes the same way.
-- `tests/integration/test_session_lifecycle.py` gains the P6-03 tests; no existing test in it changes.
+- `tests/integration/test_session_lifecycle.py` gains the P6-03 and P6-13 tests; no existing test in it changes.
+- Added in step 2: a `tools/call` whose arguments are too deep to hash now gets `-32602` before the intent, and a reply too deep to hash leaves the call `IN_DOUBT` (P6-R15); before, the exception escaped the frame handler (Python 3.11 only; not reproducible on Python 3.13).
+- Added in step 2: P6-11 compares the Phase 5 merge with the working tree only until Phase 6 is merged; once GitHub has committed the Phase 6 merge, it compares the Phase 5 merge with that commit, so a later change to an earlier test file cannot fail it (P6-14). P6-02 builds from a copy of the tree without `build/` or `*.egg-info`, so stale build output cannot hide a missing file.
 
 ## 6. Why not 1.0.0
 
@@ -96,7 +99,7 @@ UD-1 to UD-54 keep their earlier status.
 | ID | Requirement | Test |
 | --- | --- | --- |
 | P6-01 | R1 | Every `SCHEMA_FILES` entry is in package data and on disk. |
-| P6-02 | R1, R4 | A built wheel and sdist contain every schema file and `py.typed`, and no test or benchmark file (skips without `build`). |
+| P6-02 | R1, R4 | A wheel and sdist built from a clean copy of the tree contain every schema file and `py.typed`, and no test or benchmark file (skips without `build`). |
 | P6-03 | R2 | `parse_frame` on a too-deep frame returns `parse`; a downstream too-deep frame gets `-32700` and the session then serves a normal request; an upstream one takes the fatal path. |
 | P6-04 | R3 | Metadata fields, classifiers and URLs are present and consistent. |
 | P6-05 | R4 | `build` and `twine` are in the dev extra; `twine check --strict` passes on a fresh build (skips without them). |
@@ -107,3 +110,5 @@ UD-1 to UD-54 keep their earlier status.
 | P6-10 | R11 | `docs/release.md` names the tag, CI, the trusted publisher setup and says it is an owner step. |
 | P6-11 | R13 | CHANGELOG 0.6.0 entry; traceability Phase 6 section; acceptance has one labelled row per id and a "Not run" section. |
 | P6-12 | R14 | Version 0.6.0 in both places; decisions UD-55 to UD-61 carry the adopted status; no document claims an owner review of a Phase 6 item; no forbidden term. |
+| P6-13 | R15 | `encode_frame` of a message too deep to encode returns `None`; arguments too deep to hash get `-32602` with no journal row and nothing forwarded; a reply too deep to hash leaves the call `IN_DOUBT` with `EVIDENCE_NOT_RECORDED`, not re-sent (the hash failure is simulated, as Python 3.13 cannot produce it from a decoded frame). |
+| P6-14 | R13 | The P6-11 range ends at the first GitHub-committed commit after the Phase 5 merge on the first-parent chain, and at the working tree before that merge (checked in a scratch repository). |

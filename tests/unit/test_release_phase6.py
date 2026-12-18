@@ -285,10 +285,10 @@ def test_p6_11_changelog_traceability_and_acceptance_record_the_phase() -> None:
     for needle in ("0.6.0", "schema_v3.sql", "-32700", "release.yml", "Nothing was published"):
         assert needle in entry, needle
     trace = _section(_text(DOCS / "traceability.md"), "## Phase 6 requirements to tests")
-    for number in range(1, 15):
+    for number in range(1, 16):
         assert re.search(rf"\| P6-R{number} \|", trace), f"P6-R{number}"
     ids = _spec_ids()
-    assert ids == [f"P6-{n:02d}" for n in range(1, 13)]
+    assert ids == [f"P6-{n:02d}" for n in range(1, 15)]
     for plan_id in ids:
         assert plan_id in trace, plan_id
     acceptance = _text(ACCEPTANCE)

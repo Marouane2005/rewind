@@ -340,19 +340,67 @@ def test_p6_12_no_forbidden_term_in_the_new_release_files() -> None:
 
 
 PHASE_5_MERGE = "236f9f1"
+GITHUB_COMMITTER = "noreply@github.com"
+
+
+def _git(cwd: Path, *args: str) -> str | None:
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return done.stdout
+
+
+def _phase_end(cwd: Path, base: str) -> str | None:
+    """The commit that merged the phase after ``base`` into main, or None while the phase branch is unmerged.
+
+    Pull requests are merged on GitHub, which commits the merge (as it did for 236f9f1). On the phase branch every
+    commit after ``base`` belongs to the phase, so the working tree is compared; after the merge, only the merge is.
+    """
+
+    log = _git(cwd, "log", "--first-parent", "--reverse", "--format=%H %ce", f"{base}..HEAD") or ""
+    for line in log.splitlines():
+        commit, _, committer = line.partition(" ")
+        if committer == GITHUB_COMMITTER:
+            return commit
+    return None
+
+
+def test_p6_14_the_phase_range_ends_at_the_github_merge_and_later_commits_are_left_out(tmp_path: Path) -> None:
+    """P6-14: P6-11 compares the working tree only until Phase 6 is merged; later changes are outside its range."""
+
+    def git(*args: str, committer: str = "Dev <dev@example.invalid>") -> str:
+        name, _, email = committer.partition(" <")
+        env = {
+            "GIT_AUTHOR_NAME": "Dev",
+            "GIT_AUTHOR_EMAIL": "dev@example.invalid",
+            "GIT_COMMITTER_NAME": name,
+            "GIT_COMMITTER_EMAIL": email.rstrip(">"),
+            "HOME": str(tmp_path),
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        done = subprocess.run(["git", *args], cwd=tmp_path, env=env, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "phase 5 merge")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", "phase-6")
+    git("commit", "-q", "--allow-empty", "-m", "phase 6 work")
+    assert _phase_end(tmp_path, base) is None  # unmerged: the working tree is the end of the range
+    git("checkout", "-q", "main")
+    git("commit", "-q", "--allow-empty", "-m", "Phase 6 (#8)", committer=f"GitHub <{GITHUB_COMMITTER}>")
+    merge = git("rev-parse", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "a later fix")
+    git("commit", "-q", "--allow-empty", "-m", "Phase 7 (#9)", committer=f"GitHub <{GITHUB_COMMITTER}>")
+    assert _phase_end(tmp_path, base) == merge
 
 
 def test_p6_11_every_earlier_test_file_changed_by_phase_6_is_named_in_the_acceptance_record() -> None:
-    def git(*args: str) -> str | None:
-        try:
-            done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True)
-        except (OSError, subprocess.CalledProcessError):
-            return None
-        return done.stdout
-
-    if git("rev-parse", "--verify", f"{PHASE_5_MERGE}^{{commit}}") is None:
+    if _git(ROOT, "rev-parse", "--verify", f"{PHASE_5_MERGE}^{{commit}}") is None:
         pytest.skip("not a git checkout that contains the Phase 5 merge commit")
-    status = git("diff", "--name-status", PHASE_5_MERGE, "--", "tests") or ""
+    end = _phase_end(ROOT, PHASE_5_MERGE)  # None: still on the Phase 6 branch, compare the working tree (P6-14)
+    status = _git(ROOT, "diff", "--name-status", PHASE_5_MERGE, *([end] if end else []), "--", "tests") or ""
     changed = [line.split("\t")[-1] for line in status.splitlines() if line.startswith("M\t")]
     changed = [path for path in changed if Path(path).name.startswith("test_")]
     assert changed, "Phase 6 updated earlier version pins (spec section 5); the diff should show them"

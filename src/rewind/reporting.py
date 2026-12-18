@@ -464,7 +464,8 @@ def _compensation_text(doc: dict[str, Any]) -> str:
         lines.append(
             f"total.{escape_text(currency)}: target_minor={total['target_minor']} "
             f"reversed_minor={total['reversed_minor']} remaining_minor={total['remaining_minor']} "
-            f"compensations={total['compensations']}"
+            f"compensations={total['compensations']} unresolved_compensations={total['unresolved_compensations']} "
+            f"unresolved_target_minor={total['unresolved_target_minor']}"
         )
     lines += _guarantee_lines(doc)
     lines.append("compensation entries:" if doc["compensations"] else "compensation entries: none")
@@ -517,10 +518,19 @@ def _compensation_markdown(doc: dict[str, Any]) -> str:
     lines = ["# REWIND compensation report", "", *_table(("Field", "Value"), fields)]
     lines += ["", "## Monetary totals (minor units, per currency)", ""]
     totals = [
-        (c, t["target_minor"], t["reversed_minor"], t["remaining_minor"], t["compensations"])
+        (
+            c,
+            t["target_minor"],
+            t["reversed_minor"],
+            t["remaining_minor"],
+            t["compensations"],
+            t["unresolved_compensations"],
+            t["unresolved_target_minor"],
+        )
         for c, t in doc["monetary_totals"].items()
     ]
-    lines += _table(("Currency", "Target", "Reversed", "Remaining", "Compensations"), totals) if totals else ["none"]
+    header = ("Currency", "Target", "Reversed", "Remaining", "Compensations", "Unresolved", "Unresolved target")
+    lines += _table(header, totals) if totals else ["none"]
     lines += ["", "## Compensations", ""]
     if not entries:
         lines.append("none")

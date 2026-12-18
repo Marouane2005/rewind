@@ -58,11 +58,25 @@ def build_compensation_report(
     by_status = {name: sum(1 for e in entries if e["effective_status"] == name) for name in STATUSES}
     totals: dict[str, dict[str, int]] = {}
     for entry in entries:
-        if entry["reversed_minor"] is None:
-            continue  # no recorded outcome with an amount: nothing to add
+        if entry["target_amount_minor"] is None:
+            continue  # non-monetary
         bucket = totals.setdefault(
-            entry["currency_code"], {"target_minor": 0, "reversed_minor": 0, "remaining_minor": 0, "compensations": 0}
+            entry["currency_code"],
+            {
+                "target_minor": 0,
+                "reversed_minor": 0,
+                "remaining_minor": 0,
+                "compensations": 0,
+                "unresolved_compensations": 0,
+                "unresolved_target_minor": 0,
+            },
         )
+        if entry["reversed_minor"] is None:
+            # No established amount yet (planned, dispatched or in doubt): its target is money at stake, shown
+            # apart so that the reversed and remaining totals never pretend to cover it.
+            bucket["unresolved_compensations"] += 1
+            bucket["unresolved_target_minor"] += entry["target_amount_minor"]
+            continue
         bucket["target_minor"] += entry["target_amount_minor"]
         bucket["reversed_minor"] += entry["reversed_minor"]
         bucket["remaining_minor"] += entry["remaining_minor"]

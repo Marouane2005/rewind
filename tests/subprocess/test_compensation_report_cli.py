@@ -56,10 +56,17 @@ def test_p5_44_every_status_and_the_totals(every_status: tuple[Path, dict[str, s
         "IN_DOUBT",
     ]
     # Money per currency in minor units, never mixed: EUR rows with an amount are complete, partial, effective, failed.
+    # In this fixture the planned, dispatched and in-doubt rows are non-monetary: nothing is unresolved.
     assert report["monetary_totals"] == {
-        "EUR": {"compensations": 4, "remaining_minor": 1600, "reversed_minor": 2400, "target_minor": 4000},
-        "USD": {"compensations": 1, "remaining_minor": 0, "reversed_minor": 500, "target_minor": 500},
-    }
+        "EUR": {
+            "compensations": 4, "remaining_minor": 1600, "reversed_minor": 2400, "target_minor": 4000,
+            "unresolved_compensations": 0, "unresolved_target_minor": 0,
+        },
+        "USD": {
+            "compensations": 1, "remaining_minor": 0, "reversed_minor": 500, "target_minor": 500,
+            "unresolved_compensations": 0, "unresolved_target_minor": 0,
+        },
+    }  # fmt: skip
     by_id = {c["compensation_id"]: c for c in report["compensations"]}
     effective = by_id[ids["effective"]]
     assert (effective["stored_state"], effective["reversed_minor"], effective["remaining_minor"]) == (
@@ -302,3 +309,22 @@ def test_p5_49_the_run_output_reports_what_the_upstream_said_and_verifies_nothin
     _assert_no_verified_claim(completed.stdout)
     report = run_cli("compensation", "list", "--db", env.db).stdout
     assert "(reported by the upstream)" in report
+
+
+def test_p5_44_an_in_doubt_monetary_target_is_shown_apart_in_the_totals(tmp_path: Path) -> None:
+    """Review fix: money at stake in an unresolved compensation is never hidden by the per-currency totals."""
+
+    env = cc.make_env(tmp_path, h13.MONETARY_BLOCK)
+    cc.make_in_doubt(env)
+    report = json.loads(run_cli("report", "compensation", "--db", env.db, "--format", "json").stdout)
+    assert report["monetary_totals"] == {
+        "EUR": {
+            "compensations": 0, "remaining_minor": 0, "reversed_minor": 0, "target_minor": 0,
+            "unresolved_compensations": 1, "unresolved_target_minor": 1000,
+        }
+    }  # fmt: skip
+    text = run_cli("compensation", "list", "--db", env.db).stdout
+    assert "total.EUR: target_minor=0 reversed_minor=0 remaining_minor=0 compensations=0 " in text
+    assert "unresolved_compensations=1 unresolved_target_minor=1000" in text
+    markdown = run_cli("report", "compensation", "--db", env.db, "--format", "markdown").stdout
+    assert "| EUR | 0 | 0 | 0 | 0 | 1 | 1000 |" in markdown

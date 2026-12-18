@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -36,12 +37,19 @@ def dist(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     if importlib.util.find_spec("build") is None:
         pytest.skip("the build package is not installed; the CI package job builds the sdist and wheel")
-    out = tmp_path_factory.mktemp("dist")
-    subprocess.run(
-        [sys.executable, "-m", "build", "--sdist", "--wheel", "--no-isolation", "--outdir", str(out), str(ROOT)],
-        check=True,
-        capture_output=True,
+    # A copy without build/ or *.egg-info: a stale build/lib from an earlier build must not mask missing package data.
+    source = tmp_path_factory.mktemp("source") / "rewind"
+    leftovers = shutil.ignore_patterns(
+        ".git", ".venv", "build", "dist", "*.egg-info", "__pycache__", ".*_cache", ".claude"
     )
+    shutil.copytree(ROOT, source, ignore=leftovers)
+    out = tmp_path_factory.mktemp("dist")
+    done = subprocess.run(
+        [sys.executable, "-m", "build", "--sdist", "--wheel", "--no-isolation", "--outdir", str(out), str(source)],
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     return out
 
 

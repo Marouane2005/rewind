@@ -25,10 +25,10 @@ def _plan_ids() -> list[str]:
 
 
 def test_version_is_the_current_release_everywhere() -> None:
-    """Phase 2 guard (was 0.2.0, then 0.3.0), updated at the Phase 4 release (0.4.0); P3-70 covers the rest."""
+    """Phase 2 guard (was 0.2.0, 0.3.0, 0.4.0), updated at the Phase 5 release (0.5.0); P3-70 covers the rest."""
 
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert meta["version"] == "0.4.0"
+    assert meta["version"] == "0.5.0"
     assert rewind.__version__ == meta["version"]
     description = meta["description"].lower()
     assert "phase 1" not in description
@@ -99,7 +99,7 @@ def _p3_rows() -> dict[str, list[str]]:
 
 def test_p3_70_version_and_description() -> None:
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert meta["version"] == "0.4.0"
+    assert meta["version"] == "0.5.0"
     assert rewind.__version__ == meta["version"]
     assert "reconciliation" in meta["description"].lower()
     assert "0.2.0" not in (ROOT / "src" / "rewind" / "__init__.py").read_text(encoding="utf-8")

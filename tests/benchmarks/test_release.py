@@ -65,10 +65,12 @@ def test_p4_70_ci_lints_the_benchmark_path() -> None:
     assert _pyproject()["tool"]["mypy"]["files"] == ["src"]  # type: ignore[index]
 
 
-def test_p4_71_version_is_0_4_0_in_both_places() -> None:
+def test_p4_71_version_is_the_current_release_in_both_places() -> None:
+    """Was 0.4.0 at the Phase 4 release; the Phase 5 release (0.5.0) updates the expected string (P5-72)."""
+
     meta = _pyproject()["project"]
-    assert meta["version"] == "0.4.0"  # type: ignore[index]
-    assert rewind.__version__ == "0.4.0"
+    assert meta["version"] == "0.5.0"  # type: ignore[index]
+    assert rewind.__version__ == "0.5.0"
 
 
 def test_p4_71_changelog_and_readme_describe_phase_4() -> None:

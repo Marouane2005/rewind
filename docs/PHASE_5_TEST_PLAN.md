@@ -1,6 +1,6 @@
 # REWIND Phase 5 — Acceptance and Test Plan
 
-Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing here is a claim that a test passed: the results will be in `docs/PHASE_5_ACCEPTANCE.md` (not written yet; step 4).
+Status: ADOPTED FOR IMPLEMENTATION, open to owner review. Nothing here is a claim that a test passed: the results are in `docs/PHASE_5_ACCEPTANCE.md`.
 Revision: 2026-12-09. Decisions are adopted under their Recommendation column by owner instruction 2026-12-06 to complete the remaining phases. The owner has not reviewed any individual item.
 Specification: `docs/PHASE_5_SPEC.md` (requirements `P5-R<n>`, invariants `I<n>`, constraints `C<n>`, decisions `UD-<n>`).
 Baseline: `main` at `6395c2c` (Phase 4 merged, version 0.4.0, schema version 3).

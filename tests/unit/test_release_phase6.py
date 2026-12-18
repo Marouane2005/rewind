@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 import tarfile
@@ -13,6 +14,7 @@ from typing import Any
 
 import pytest
 
+import rewind
 from rewind.journal.integrity import SCHEMA_FILES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -203,3 +205,127 @@ def test_p6_08_no_workflow_references_a_secret() -> None:
         text = _text(path)
         assert "secrets." not in text, path.name
         assert "password" not in text.lower(), path.name
+
+
+# --- P6-09 to P6-12 --------------------------------------------------------------------------------------
+
+SPEC = DOCS / "PHASE_6_SPEC.md"
+ACCEPTANCE = DOCS / "PHASE_6_ACCEPTANCE.md"
+ADOPTED = (
+    "Adopted (recommended option), owner instruction 2026-12-06 to complete the remaining phases; open to owner review"
+)
+FORBIDDEN = re.compile("|".join(["cla" + "ude", "anthro" + "pic", "ai-gener" + "ated", "copi" + "lot"]), re.IGNORECASE)
+LABELLED = re.compile(r"^Linux, Python \d+\.\d+\.\d+, SQLite \d+\.\d+\.\d+, commit [0-9a-f]{7,40}: (pass|skipped) \(")
+
+
+def _cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _spec_ids() -> list[str]:
+    return sorted(set(re.findall(r"^\| (P6-\d{2}) \|", _text(SPEC), flags=re.MULTILINE)))
+
+
+def _section(text: str, heading: str) -> str:
+    return text.split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+def test_p6_09_readme_has_a_status_section_with_every_phase_and_the_honest_limits() -> None:
+    readme = _text(ROOT / "README.md")
+    status = _section(readme, "\n## Status\n")
+    for phase in range(1, 7):
+        assert re.search(rf"^\| {phase} \|", status, flags=re.MULTILINE), phase
+    for version in ("0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"):
+        assert version in status, version
+    for pr in ("#4", "#5", "#6", "#7"):
+        assert pr in status, pr
+    assert "does not provide exactly-once" in status
+    assert "IN_DOUBT" in status
+    assert "not published" in status.lower()
+    assert "not on PyPI" in _section(readme, "\n## Install\n")
+    links = ("docs/release.md", "SECURITY.md", "CONTRIBUTING.md", "docs/PHASE_6_SPEC.md", "docs/PHASE_6_ACCEPTANCE.md")
+    for target in links:
+        assert target in readme, target
+
+
+def test_p6_09_security_and_contributing_exist_and_say_the_essentials() -> None:
+    security = _text(ROOT / "SECURITY.md")
+    for needle in ("Supported versions", "Reporting a vulnerability", "docs/threat-model.md", "security advisory"):
+        assert needle in security, needle
+    contributing = _text(ROOT / "CONTRIBUTING.md")
+    for needle in ("ruff check", "ruff format --check", "mypy", "pytest", "IN_DOUBT", "exactly-once", "CHANGELOG"):
+        assert needle in contributing, needle
+
+
+def test_p6_10_release_checklist_names_the_tag_ci_and_the_owner_only_pypi_setup() -> None:
+    text = _text(DOCS / "release.md")
+    for needle in (
+        "git tag -a v",
+        "git push origin v",
+        "release.yml",
+        "trusted publisher",
+        "environment named `pypi`",
+        "owner step",
+        "twine check --strict",
+        "not checked",
+    ):
+        assert needle in text, needle
+    assert "secrets." not in text
+
+
+def test_p6_11_changelog_traceability_and_acceptance_record_the_phase() -> None:
+    changelog = _text(ROOT / "CHANGELOG.md")
+    entry = changelog.split("### Phase 6", 1)[1].split("\n### ", 1)[0]
+    for needle in ("0.6.0", "schema_v3.sql", "-32700", "release.yml", "Nothing was published"):
+        assert needle in entry, needle
+    trace = _section(_text(DOCS / "traceability.md"), "## Phase 6 requirements to tests")
+    for number in range(1, 15):
+        assert re.search(rf"\| P6-R{number} \|", trace), f"P6-R{number}"
+    ids = _spec_ids()
+    assert ids == [f"P6-{n:02d}" for n in range(1, 13)]
+    for plan_id in ids:
+        assert plan_id in trace, plan_id
+    acceptance = _text(ACCEPTANCE)
+    rows = {_cells(line)[0]: _cells(line) for line in acceptance.splitlines() if re.match(r"^\| P6-\d{2} \|", line)}
+    assert sorted(rows) == ids
+    for plan_id, cells in rows.items():
+        assert LABELLED.match(cells[-2]), (plan_id, cells[-2])
+        assert cells[-1] in {"not run", "see the PR's CI run"}, (plan_id, cells[-1])
+    assert "## Not run" in acceptance
+    assert "macOS" in _section(acceptance, "## Not run")
+
+
+def test_p6_12_version_is_0_6_0_in_both_places() -> None:
+    assert _project()["version"] == "0.6.0"
+    assert rewind.__version__ == "0.6.0"
+
+
+def test_p6_12_every_phase_6_decision_carries_the_adopted_status() -> None:
+    section = _section(_text(SPEC), "## 7. Decisions")
+    rows = [line for line in section.splitlines() if re.match(r"^\| UD-\d+ \|", line)]
+    assert [_cells(row)[0] for row in rows] == [f"UD-{n}" for n in range(55, 62)]
+    for row in rows:
+        assert _cells(row)[-1] == ADOPTED, _cells(row)[0]
+
+
+def test_p6_12_no_document_says_the_owner_reviewed_a_phase_6_item() -> None:
+    claim = re.compile(r"owner (has )?(reviewed|approved)|(reviewed|approved) by the owner", re.IGNORECASE)
+    phase_6 = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "SECURITY.md", ROOT / "CONTRIBUTING.md"]
+    phase_6 += [DOCS / "release.md", *sorted(DOCS.glob("PHASE_6_*.md"))]
+    for path in phase_6:
+        for number, line in enumerate(_text(path).splitlines(), 1):
+            for match in claim.finditer(line):
+                before = line[max(0, match.start() - 24) : match.start()]
+                assert re.search(r"\b(no|not|never)\b", before, re.I), f"{path.name}:{number}: {line[:120]}"
+
+
+def test_p6_12_no_forbidden_term_in_the_new_release_files() -> None:
+    files = [ROOT / "SECURITY.md", ROOT / "CONTRIBUTING.md", DOCS / "release.md", *sorted(WORKFLOWS.glob("*.yml"))]
+    files += [PYPROJECT, *sorted(DOCS.glob("PHASE_6_*.md"))]
+    hits = [
+        f"{path.name}:{number}"
+        for path in files
+        for number, line in enumerate(_text(path).splitlines(), 1)
+        if FORBIDDEN.search(line)
+    ]
+    assert hits == []

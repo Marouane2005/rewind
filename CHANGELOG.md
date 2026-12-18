@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 6: release readiness (version 0.6.0)
+
+In plain words: the package can now be built, checked and released from a tag, and two defects found while preparing it are fixed. Nothing was published: no tag was pushed, no GitHub release exists and nothing is on PyPI. REWIND still makes no exactly-once claim, never retries or re-sends anything, and an outcome it did not observe stays `IN_DOUBT` until an operator records evidence.
+
+- **Fixed: `schema_v3.sql` was missing from the wheel and the sdist** (since 0.3.0). The package data listed the schema files for versions 1, 2 and 4 only, so an installed wheel could not load the schema of a version 3 journal to check or migrate it. Every file in `SCHEMA_FILES` is now packaged, and a test builds the wheel and sdist and looks for each one (P6-01, P6-02).
+- **Fixed: a deeply nested frame escaped the parser.** Valid JSON nested deeper than Python's decoder can recurse (for example 100,000 `[` in a 200 KB frame, well under the 10 MiB limit) raised `RecursionError` from `parse_frame`. It is now a parse error: a client gets `-32700` / `PARSE_ERROR` and the session goes on; from the upstream it is a malformed frame, so pending calls become `IN_DOUBT` and nothing is re-sent. The compensation runner already treated it as not observed; its message is now the generic "malformed frame" one (P6-03, UD-60).
+- **Packaging.** Development status `4 - Beta` (UD-56), more classifiers (console, audiences, `3 :: Only`, topics), Documentation and Source URLs. The dev extra gains `build`, `twine` and `setuptools`, so the wheel tests run offline. `twine check --strict` passes on the sdist and the wheel.
+- **CI.** The package job runs `twine check --strict` and, from the installed wheel, `journal verify`, `journal in-doubt` and `--help` of every reconciliation, report and compensation command.
+- **Release workflow.** `.github/workflows/release.yml` runs only on a pushed `v*` tag: it refuses a tag that does not match the package version, builds and checks the distributions, creates the GitHub release with the `gh` CLI, and publishes to PyPI by trusted publishing from the environment named `pypi`. Each job has only the permissions it needs, and no secret is stored in the repository. The PyPI side is an owner step that has not been done, so the publish job cannot publish yet. See `docs/release.md`.
+- **Docs.** README `Status` section (what each phase delivers, version, pull request, honest limits), `docs/release.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/PHASE_6_SPEC.md`, `docs/PHASE_6_ACCEPTANCE.md` and Phase 6 rows in `docs/traceability.md`.
+- **Version.** 0.6.0, not 1.0.0: the condition for 1.0.0 (no open blocker in any earlier acceptance record) did not hold, see `docs/PHASE_6_SPEC.md` section 6 (UD-55). Release guards that pinned 0.5.0 now expect 0.6.0. Decisions UD-55 to UD-61 are adopted under the recommended option by owner instruction 2026-12-06; the owner has not reviewed each one.
+- **Known gaps.** The release workflow has never run, and the PyPI distribution name was not checked. macOS and Python 3.11 and 3.12 were not run locally; see `docs/PHASE_6_ACCEPTANCE.md`.
+
 ### Phase 5: verified compensation (version 0.5.0)
 
 In plain words: an operator can now undo the effect of a tool call whose outcome is established, by running one compensating call that the contract describes, and the journal records exactly what happened to it. Nothing runs by itself, a compensating call is sent at most once, and a reply that was not observed and recorded leaves the compensation `COMPENSATION_IN_DOUBT`. REWIND still makes no exactly-once claim, never re-sends or retries anything, and `COMPLETE` means the upstream's reply matched the contract's rule, not that REWIND verified the world changed.
